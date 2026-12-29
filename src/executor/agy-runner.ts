@@ -7,6 +7,7 @@ import type { AgentRunResult, ExecutorJob, PreparedWorkspace } from "./types.js"
 const SAFETY_TIMEOUT_BUFFER_MS = 30_000;
 const MAX_PROMPT_BYTES = 110_000;
 const TRUNCATION_NOTICE = "\n\n[...prompt truncated to fit CLI argument limit...]";
+const PLAN_MODE_SETTINGS = JSON.stringify({ permissions: { allow: ["command(*)"] } });
 
 export interface RunAgyOptions {
   agyBinary: string;
@@ -47,7 +48,9 @@ export function buildAgyArgs(
   if (job.role === "implementer") {
     args.push("--mode", "auto", "--sandbox");
   } else {
-    args.push("--mode", "plan");
+    // Allow sandboxed commands in headless plan mode so read-only inspection commands
+    // (git status/diff/log, grep, etc.) are not auto-denied while file edits stay blocked.
+    args.push("--mode", "plan", "--sandbox", "--settings", PLAN_MODE_SETTINGS);
   }
 
   if (job.jsonSchemaPath) {
@@ -179,6 +182,18 @@ export async function runAgy(
   if (parsed.status.toUpperCase() !== "SUCCESS") {
     throw new Error(
       `agy reported non-success status "${parsed.status}": ${parsed.response.slice(0, 400)}`,
+    );
+  }
+
+  if (parsed.response.trim().length === 0) {
+    if (parsed.denied_actions && parsed.denied_actions.length > 0) {
+      const deniedList = parsed.denied_actions
+        .map((item) => (item.display_name ? `${item.display_name} (${item.action})` : item.action))
+        .join(", ");
+      throw new Error(`agy produced no output due to denied headless permissions: ${deniedList}`);
+    }
+    throw new Error(
+      `agy returned an empty response (status="${parsed.status}", num_turns=${parsed.num_turns ?? 0})`,
     );
   }
 

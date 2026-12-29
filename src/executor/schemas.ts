@@ -11,6 +11,13 @@ export const AgyUsageSchema = z
   })
   .passthrough();
 
+export const AgyDeniedActionSchema = z
+  .object({
+    action: z.string(),
+    display_name: z.string().optional(),
+  })
+  .passthrough();
+
 export const AgyJsonOutputSchema = z.object({
   conversation_id: z.string().min(1),
   status: z.string().min(1),
@@ -18,6 +25,7 @@ export const AgyJsonOutputSchema = z.object({
   duration_seconds: z.number().optional(),
   num_turns: z.number().optional(),
   usage: AgyUsageSchema.optional(),
+  denied_actions: z.array(AgyDeniedActionSchema).optional(),
 });
 export type AgyJsonOutput = z.infer<typeof AgyJsonOutputSchema>;
 
