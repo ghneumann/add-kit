@@ -122,9 +122,10 @@ export class Dispatcher {
     let seededAny = false;
     for (const repo of this.config.repos) {
       const existed = this.stateStore.getState().repos[repo.slug] !== undefined;
-      this.stateStore.ensureRepoWatermark(repo.slug, this.now());
+      const watermark = this.stateStore.ensureRepoWatermark(repo.slug, this.now());
       if (!existed) {
         seededAny = true;
+        this.logger.info(`Seeded initial watermark for ${repo.slug} at ${watermark}`);
       }
     }
     if (seededAny) {

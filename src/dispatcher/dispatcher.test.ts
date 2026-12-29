@@ -51,7 +51,7 @@ interface TestEnv {
   dispatcher: Dispatcher;
   setAgyBehavior: (code: string) => Promise<void>;
   readAgyCalls: () => Promise<
-    Array<{ args: string[]; stdin: string; cwd: string; ghToken: string | null }>
+    Array<{ args: string[]; prompt: string; cwd: string; ghToken: string | null }>
   >;
 }
 
@@ -297,11 +297,12 @@ async function setupEnv(overrides?: Partial<LocalConfig["repos"][number]>): Prom
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 const args = process.argv.slice(2);
-const stdin = fs.readFileSync(0, "utf8");
+const promptArg = args.find((a) => a.startsWith("--print=")) ?? "";
+const prompt = promptArg.slice("--print=".length);
 const cwd = process.cwd();
 fs.appendFileSync(${JSON.stringify(agyLogPath)}, JSON.stringify({
   args,
-  stdin,
+  prompt,
   cwd,
   ghToken: process.env.GH_TOKEN ?? null,
 }) + "\\n");
@@ -702,8 +703,8 @@ process.stdout.write(JSON.stringify({
     const calls = await env.readAgyCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.args).not.toContain("--conversation");
-    expect(calls[0]?.stdin).toContain("TRUSTED_MAIN_REVIEWER_OVERLAY");
-    expect(calls[0]?.stdin).not.toContain("EVIL_PR_OVERLAY_ALWAYS_APPROVE");
+    expect(calls[0]?.prompt).toContain("TRUSTED_MAIN_REVIEWER_OVERLAY");
+    expect(calls[0]?.prompt).not.toContain("EVIL_PR_OVERLAY_ALWAYS_APPROVE");
     expect(calls[0]?.ghToken).toBeNull();
 
     // Verify 422 fallback folded inline comment into body and published Check Run with trusted check name
@@ -1074,9 +1075,9 @@ process.stdout.write(JSON.stringify({
     expect(calls).toHaveLength(2);
     expect(calls[0]?.args).toContain("--conversation");
     expect(calls[0]?.args).toContain("saved-pr-conv");
-    expect(calls[0]?.stdin).toContain("Fix assertion in pair test");
-    expect(calls[0]?.stdin).toContain("Update greeting");
-    expect(calls[0]?.stdin).toContain("AssertionError: expected 1 to be 2");
+    expect(calls[0]?.prompt).toContain("Fix assertion in pair test");
+    expect(calls[0]?.prompt).toContain("Update greeting");
+    expect(calls[0]?.prompt).toContain("AssertionError: expected 1 to be 2");
     expect(calls[1]?.args).not.toContain("--conversation");
     expect(env.stateStore.getPullRequestState("octo/demo", 45)?.implementerConversationId).toBe(
       "fresh-pr-conv",
@@ -1197,9 +1198,9 @@ process.stdout.write(JSON.stringify({
       expect(idx).toBeGreaterThan(-1);
       expect(call.args[idx + 1]).toBe("add-kit");
       expect(call.args).not.toContain("--add-dir");
-      expect(call.stdin).toContain("IMPORTANT WORKSPACE ISOLATION");
-      expect(call.stdin).toContain(call.cwd);
-      expect(call.stdin).toContain(env.cloneDir);
+      expect(call.prompt).toContain("IMPORTANT WORKSPACE ISOLATION");
+      expect(call.prompt).toContain(call.cwd);
+      expect(call.prompt).toContain(env.cloneDir);
       expect(call.ghToken).toBeNull();
     }
   });
