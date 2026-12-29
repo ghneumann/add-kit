@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.*
+*.pem
+*.key
+config.local.yaml
+
+.DS_Store
+*.log
+.add-state/
