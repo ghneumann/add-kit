@@ -2,6 +2,9 @@ import { parseRepoSlug } from "../config/index.js";
 import type { RestOctokit } from "./auth.js";
 import {
   type CheckRunSummary,
+  type CreateCheckRunParams,
+  type CreatePullRequestParams,
+  type CreatePullRequestReviewParams,
   type GitHubActor,
   type IssueCommentEvent,
   type IssueThread,
@@ -11,6 +14,7 @@ import {
   type PullRequestInlineComment,
   type PullRequestReviewSummary,
   type ReactionContent,
+  type UpdatePullRequestParams,
   type WorkflowJobLog,
 } from "./types.js";
 
@@ -284,4 +288,178 @@ export async function getFailingWorkflowLogs(
   }
 
   return logs;
+}
+
+function mapPullRequestDetails(pr: {
+  number: number;
+  title: string;
+  body?: string | null;
+  state: string;
+  draft?: boolean;
+  head: { ref: string; sha: string };
+  base: { ref: string };
+  user?: { login?: string; type?: string } | null;
+  html_url: string;
+}): PullRequestDetails {
+  return {
+    number: pr.number,
+    title: pr.title,
+    body: pr.body ?? "",
+    state: pr.state,
+    draft: Boolean(pr.draft),
+    headRef: pr.head.ref,
+    headSha: pr.head.sha,
+    baseRef: pr.base.ref,
+    author: toActor(pr.user),
+    htmlUrl: pr.html_url,
+  };
+}
+
+export async function getRepoDefaultBranch(
+  octokit: RestOctokit,
+  repoSlug: string,
+): Promise<string> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.repos.get({ owner, repo });
+  return data.default_branch;
+}
+
+export async function createIssueComment(
+  octokit: RestOctokit,
+  repoSlug: string,
+  issueNumber: number,
+  body: string,
+): Promise<{ id: number; htmlUrl: string }> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.issues.createComment({
+    owner,
+    repo,
+    issue_number: issueNumber,
+    body,
+  });
+  return { id: data.id, htmlUrl: data.html_url };
+}
+
+export async function listOpenPullRequests(
+  octokit: RestOctokit,
+  repoSlug: string,
+): Promise<PullRequestDetails[]> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const prs = await octokit.paginate(octokit.rest.pulls.list, {
+    owner,
+    repo,
+    state: "open",
+    per_page: 100,
+  });
+  return prs.map(mapPullRequestDetails);
+}
+
+export async function findOpenPullRequestByHead(
+  octokit: RestOctokit,
+  repoSlug: string,
+  headBranch: string,
+): Promise<PullRequestDetails | null> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.pulls.list({
+    owner,
+    repo,
+    state: "open",
+    head: `${owner}:${headBranch}`,
+    per_page: 10,
+  });
+  const first = data[0];
+  return first ? mapPullRequestDetails(first) : null;
+}
+
+export async function createPullRequest(
+  octokit: RestOctokit,
+  repoSlug: string,
+  params: CreatePullRequestParams,
+): Promise<PullRequestDetails> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.pulls.create({
+    owner,
+    repo,
+    title: params.title,
+    body: params.body,
+    head: params.head,
+    base: params.base,
+    draft: params.draft ?? false,
+  });
+  return mapPullRequestDetails(data);
+}
+
+export async function updatePullRequest(
+  octokit: RestOctokit,
+  repoSlug: string,
+  prNumber: number,
+  params: UpdatePullRequestParams,
+): Promise<PullRequestDetails> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.pulls.update({
+    owner,
+    repo,
+    pull_number: prNumber,
+    ...(params.title !== undefined ? { title: params.title } : {}),
+    ...(params.body !== undefined ? { body: params.body } : {}),
+  });
+  return mapPullRequestDetails(data);
+}
+
+export async function createPullRequestReview(
+  octokit: RestOctokit,
+  repoSlug: string,
+  prNumber: number,
+  params: CreatePullRequestReviewParams,
+): Promise<{ id: number; htmlUrl: string }> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const comments =
+    params.comments && params.comments.length > 0
+      ? params.comments.map((comment) => ({
+          path: comment.path,
+          line: comment.line,
+          side: comment.side ?? "RIGHT",
+          body: comment.body,
+        }))
+      : undefined;
+
+  const { data } = await octokit.rest.pulls.createReview({
+    owner,
+    repo,
+    pull_number: prNumber,
+    commit_id: params.commitId,
+    event: params.event,
+    body: params.body,
+    ...(comments ? { comments } : {}),
+  });
+  return { id: data.id, htmlUrl: data.html_url };
+}
+
+export async function createCheckRun(
+  octokit: RestOctokit,
+  repoSlug: string,
+  params: CreateCheckRunParams,
+): Promise<CheckRunSummary> {
+  const { owner, repo } = parseRepoSlug(repoSlug);
+  const { data } = await octokit.rest.checks.create({
+    owner,
+    repo,
+    name: params.name,
+    head_sha: params.headSha,
+    status: params.status,
+    conclusion: params.conclusion,
+    output: {
+      title: params.title,
+      summary: params.summary,
+      ...(params.text !== undefined ? { text: params.text } : {}),
+    },
+  });
+  return {
+    id: data.id,
+    name: data.name,
+    status: data.status,
+    conclusion: data.conclusion ?? null,
+    headSha: data.head_sha,
+    htmlUrl: data.html_url ?? null,
+  };
 }

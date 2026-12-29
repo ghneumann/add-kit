@@ -54,6 +54,28 @@ describe("runCli", () => {
     expect(buffer.getStdout()).toContain("Doctor failed");
   });
 
+  it("wires start command with --config flag and handles missing config cleanly", async () => {
+    const missingBuf = createBufferIo();
+    expect(await runCli(["start", "--config"], missingBuf.io)).toBe(1);
+    expect(missingBuf.getStderr()).toContain("Missing value for --config");
+
+    const notFoundBuf = createBufferIo();
+    expect(
+      await runCli(["start", "--config", "/tmp/add-kit-missing-xyz.yaml"], notFoundBuf.io),
+    ).toBe(1);
+    expect(notFoundBuf.getStderr()).toContain("Failed to start dispatcher");
+
+    const okBuf = createBufferIo();
+    let seenConfigPath = "";
+    const exitCode = await runCli(["start", "--config=/custom/config.yaml"], okBuf.io, {
+      startDispatcher: async (configPath) => {
+        seenConfigPath = configPath;
+      },
+    });
+    expect(exitCode).toBe(0);
+    expect(seenConfigPath).toBe("/custom/config.yaml");
+  });
+
   it("writes an error to stderr and exits 1 for unknown commands", async () => {
     const buffer = createBufferIo();
     const exitCode = await runCli(["bogus"], buffer.io);

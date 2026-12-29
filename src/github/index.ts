@@ -1,13 +1,21 @@
 export {
   addCommentReaction,
+  createCheckRun,
+  createIssueComment,
+  createPullRequest,
+  createPullRequestReview,
   extractIssueNumberFromUrl,
+  findOpenPullRequestByHead,
   getFailingWorkflowLogs,
   getIssueThread,
   getPullRequestDetails,
+  getRepoDefaultBranch,
   listCheckRunsForRef,
+  listOpenPullRequests,
   listPullRequestReviewContext,
   listRepoCommentsSince,
   setLifecycleReaction,
+  updatePullRequest,
 } from "./api.js";
 export {
   type AppFactory,
@@ -19,6 +27,9 @@ export {
 export {
   type BotGitIdentity,
   type CheckRunSummary,
+  type CreateCheckRunParams,
+  type CreatePullRequestParams,
+  type CreatePullRequestReviewParams,
   type GitHubActor,
   type GitHubCache,
   type IssueCommentEvent,
@@ -30,6 +41,8 @@ export {
   type PullRequestReviewSummary,
   type ReactionContent,
   type RepoAccessInfo,
+  type ReviewInlineCommentInput,
   type ThreadComment,
+  type UpdatePullRequestParams,
   type WorkflowJobLog,
 } from "./types.js";

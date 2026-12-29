@@ -1,14 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createCheckRun,
+  createIssueComment,
+  createPullRequest,
+  createPullRequestReview,
   extractIssueNumberFromUrl,
+  findOpenPullRequestByHead,
   GitHubAppManager,
   type GitHubCache,
   getFailingWorkflowLogs,
   getIssueThread,
+  getRepoDefaultBranch,
   listCheckRunsForRef,
+  listOpenPullRequests,
   listRepoCommentsSince,
   type RestOctokit,
   setLifecycleReaction,
+  updatePullRequest,
 } from "./index.js";
 
 function createMemoryCache(): GitHubCache {
@@ -280,5 +288,144 @@ describe("github api helpers", () => {
     expect(logs[0]?.jobName).toBe("ci");
     expect(logs[0]?.logTail).toContain("[truncated]");
     expect(logs[0]?.logTail).toContain("FINAL_ERROR_LINE");
+  });
+
+  it("supports repo default branch, issue comments, PR management, reviews, and check runs", async () => {
+    const samplePr = {
+      number: 7,
+      title: "feat: demo",
+      body: "Closes #3",
+      state: "open",
+      draft: false,
+      head: { ref: "add/issue-3", sha: "abc123" },
+      base: { ref: "main" },
+      user: { login: "demo-implementer[bot]", type: "Bot" },
+      html_url: "https://github.com/octo/demo/pull/7",
+    };
+
+    const createReview = vi.fn().mockResolvedValue({
+      data: { id: 501, html_url: "https://github.com/octo/demo/pull/7#pullrequestreview-501" },
+    });
+    const checksCreate = vi.fn().mockResolvedValue({
+      data: {
+        id: 801,
+        name: "agent-review",
+        status: "completed",
+        conclusion: "success",
+        head_sha: "abc123",
+        html_url: "https://github.com/octo/demo/runs/801",
+      },
+    });
+    const pullsCreate = vi.fn().mockResolvedValue({ data: samplePr });
+    const pullsUpdate = vi
+      .fn()
+      .mockResolvedValue({ data: { ...samplePr, title: "feat: updated" } });
+    const pullsList = vi.fn().mockResolvedValue({ data: [samplePr] });
+
+    const octokit = {
+      paginate: vi.fn().mockResolvedValue([samplePr]),
+      rest: {
+        repos: {
+          get: vi.fn().mockResolvedValue({ data: { default_branch: "main" } }),
+        },
+        issues: {
+          createComment: vi.fn().mockResolvedValue({
+            data: { id: 301, html_url: "https://github.com/octo/demo/issues/3#issuecomment-301" },
+          }),
+        },
+        pulls: {
+          list: pullsList,
+          create: pullsCreate,
+          update: pullsUpdate,
+          createReview,
+        },
+        checks: {
+          create: checksCreate,
+        },
+      },
+    } as unknown as RestOctokit;
+
+    expect(await getRepoDefaultBranch(octokit, "octo/demo")).toBe("main");
+    expect(await createIssueComment(octokit, "octo/demo", 3, "Plan ready")).toEqual({
+      id: 301,
+      htmlUrl: "https://github.com/octo/demo/issues/3#issuecomment-301",
+    });
+
+    const openPrs = await listOpenPullRequests(octokit, "octo/demo");
+    expect(openPrs).toHaveLength(1);
+    expect(openPrs[0]?.headRef).toBe("add/issue-3");
+
+    const found = await findOpenPullRequestByHead(octokit, "octo/demo", "add/issue-3");
+    expect(found?.number).toBe(7);
+    expect(pullsList).toHaveBeenCalledWith({
+      owner: "octo",
+      repo: "demo",
+      state: "open",
+      head: "octo:add/issue-3",
+      per_page: 10,
+    });
+
+    const created = await createPullRequest(octokit, "octo/demo", {
+      title: "feat: demo",
+      body: "Closes #3",
+      head: "add/issue-3",
+      base: "main",
+    });
+    expect(created.draft).toBe(false);
+    expect(pullsCreate).toHaveBeenCalledWith({
+      owner: "octo",
+      repo: "demo",
+      title: "feat: demo",
+      body: "Closes #3",
+      head: "add/issue-3",
+      base: "main",
+      draft: false,
+    });
+
+    const updated = await updatePullRequest(octokit, "octo/demo", 7, { title: "feat: updated" });
+    expect(updated.title).toBe("feat: updated");
+
+    const review = await createPullRequestReview(octokit, "octo/demo", 7, {
+      commitId: "abc123",
+      event: "APPROVE",
+      body: "Looks good",
+      comments: [],
+    });
+    expect(review.id).toBe(501);
+    expect(createReview).toHaveBeenCalledWith({
+      owner: "octo",
+      repo: "demo",
+      pull_number: 7,
+      commit_id: "abc123",
+      event: "APPROVE",
+      body: "Looks good",
+    });
+
+    await createPullRequestReview(octokit, "octo/demo", 7, {
+      commitId: "abc123",
+      event: "REQUEST_CHANGES",
+      body: "Fix issue",
+      comments: [{ path: "src/a.ts", line: 10, body: "Null check missing" }],
+    });
+    expect(createReview).toHaveBeenLastCalledWith({
+      owner: "octo",
+      repo: "demo",
+      pull_number: 7,
+      commit_id: "abc123",
+      event: "REQUEST_CHANGES",
+      body: "Fix issue",
+      comments: [{ path: "src/a.ts", line: 10, side: "RIGHT", body: "Null check missing" }],
+    });
+
+    const checkRun = await createCheckRun(octokit, "octo/demo", {
+      name: "agent-review",
+      headSha: "abc123",
+      status: "completed",
+      conclusion: "success",
+      title: "Agent Review: APPROVE",
+      summary: "All checks passed.",
+    });
+    expect(checkRun.name).toBe("agent-review");
+    expect(checkRun.conclusion).toBe("success");
   });
 });
