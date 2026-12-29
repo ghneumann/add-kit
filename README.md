@@ -24,6 +24,18 @@ Reusable toolkit for **Agent-Driven Development (ADD)**: a GitHub-driven multi-a
 - **Antigravity CLI (`agy`)** installed and signed in with a Google AI Pro account
 - **3 GitHub Apps** created under your account (`planner`, `implementer`, `reviewer`) with webhooks disabled and private keys stored outside version control (see [`docs/architecture.md`](./docs/architecture.md))
 
+## Installing the Global Antigravity Plugin
+
+Symlink `plugin/` into your global Antigravity plugins directory and validate the manifest strictly:
+
+```bash
+mkdir -p ~/.gemini/config/plugins
+ln -sfn "$(pwd)/plugin" ~/.gemini/config/plugins/add-kit
+agy plugin validate --strict plugin
+```
+
+Open a fresh Antigravity App chat to confirm all 5 base role skills (`add-architect`, `add-pairing`, `add-planner`, `add-implementer`, `add-reviewer`) are discovered.
+
 ## Documentation
 
 - [`AGENTS.md`](./AGENTS.md) — Guardrails, module boundaries, security invariants, and role directory.
@@ -32,4 +44,6 @@ Reusable toolkit for **Agent-Driven Development (ADD)**: a GitHub-driven multi-a
 
 ## Status
 
-Specification baseline — implementation begins at Milestone 0.
+- **Milestone 0** — Repository scaffold & CI (`main`).
+- **Milestone 1** — Global Antigravity plugin & 5 base role skills (`plugin/`).
+- Next: **Milestone 2** — Dispatcher core (`config`, `commands`, `state`, `github`).
