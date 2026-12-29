@@ -1,7 +1,7 @@
 {
   "name": "add-kit",
   "displayName": "ADD Kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent-Driven Development (ADD) base role skills for architect, pairing, planner, implementer, and reviewer workflows with per-repository overlay support.",
   "author": "ghneumann",
   "repository": "https://github.com/ghneumann/add-kit",
