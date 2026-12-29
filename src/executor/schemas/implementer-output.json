@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prTitle", "summary", "blocked"],
+  "properties": {
+    "prTitle": {
+      "type": "string",
+      "description": "Concise Conventional Commit style PR title."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Markdown PR body or diagnostic explanation when blocked / no commits made."
+    },
+    "blocked": {
+      "type": "boolean",
+      "description": "True if implementation could not proceed cleanly and requires human input."
+    }
+  }
+}

@@ -31,9 +31,27 @@ const LAYER_RULES: readonly LayerRule[] = [
     allowRelativeOnly: false,
   },
   {
+    dir: "roles",
+    allowExternal: [],
+    allowSiblingDirs: ["config", "commands"],
+    allowRelativeOnly: false,
+  },
+  {
     dir: "github",
     allowExternal: ["@octokit/app", "@octokit/rest", "node:fs/promises"],
     allowSiblingDirs: ["config"],
+    allowRelativeOnly: false,
+  },
+  {
+    dir: "executor",
+    allowExternal: ["zod", "node:child_process", "node:fs/promises", "node:path"],
+    allowSiblingDirs: ["config", "roles"],
+    allowRelativeOnly: false,
+  },
+  {
+    dir: "dispatcher",
+    allowExternal: ["node:child_process", "node:fs/promises", "node:path"],
+    allowSiblingDirs: ["config", "commands", "state", "roles", "github", "executor"],
     allowRelativeOnly: false,
   },
 ];

@@ -3,6 +3,7 @@ import { z } from "zod";
 export const AutoFixStateSchema = z.object({
   sha: z.string().min(1),
   attempts: z.number().int().min(0),
+  capNotifiedSha: z.string().min(1).optional(),
 });
 export type AutoFixState = z.infer<typeof AutoFixStateSchema>;
 

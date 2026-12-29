@@ -113,3 +113,40 @@ export interface RepoAccessInfo {
   fullName: string;
   defaultBranch: string;
 }
+
+export interface CreatePullRequestParams {
+  title: string;
+  body: string;
+  head: string;
+  base: string;
+  draft?: boolean;
+}
+
+export interface UpdatePullRequestParams {
+  title?: string;
+  body?: string;
+}
+
+export interface ReviewInlineCommentInput {
+  path: string;
+  line: number;
+  side?: "LEFT" | "RIGHT";
+  body: string;
+}
+
+export interface CreatePullRequestReviewParams {
+  commitId: string;
+  event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
+  body: string;
+  comments?: ReviewInlineCommentInput[];
+}
+
+export interface CreateCheckRunParams {
+  name: string;
+  headSha: string;
+  status: "completed";
+  conclusion: "success" | "action_required" | "failure";
+  title: string;
+  summary: string;
+  text?: string;
+}

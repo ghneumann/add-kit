@@ -1,0 +1,154 @@
+import { parseDurationMs } from "../config/index.js";
+import { buildSanitizedEnv } from "./env.js";
+import { runProcess } from "./process.js";
+import { type AgyJsonOutput, AgyJsonOutputSchema } from "./schemas.js";
+import type { AgentRunResult, ExecutorJob, PreparedWorkspace } from "./types.js";
+
+const SAFETY_TIMEOUT_BUFFER_MS = 30_000;
+
+export interface RunAgyOptions {
+  agyBinary: string;
+  baseEnv?: NodeJS.ProcessEnv;
+  killGraceMs?: number;
+  safetyTimeoutBufferMs?: number;
+}
+
+export function buildAgyArgs(job: ExecutorJob, includeResume: boolean): string[] {
+  const args: string[] = [
+    "-p",
+    "--output-format",
+    "json",
+    "--model",
+    job.model,
+    "--print-timeout",
+    job.timeout,
+  ];
+
+  if (job.role === "implementer") {
+    args.push("--mode", "auto", "--sandbox");
+  } else {
+    args.push("--mode", "plan");
+  }
+
+  if (job.jsonSchemaPath) {
+    args.push("--json-schema", job.jsonSchemaPath);
+  }
+
+  if (includeResume && job.resumeConversationId) {
+    args.push("--conversation", job.resumeConversationId);
+  }
+
+  if (job.effort) {
+    args.push("--effort", job.effort);
+  }
+
+  return args;
+}
+
+function parseAgyOutput(stdout: string): AgyJsonOutput {
+  const trimmed = stdout.trim();
+  if (!trimmed) {
+    throw new Error("agy exited without JSON output on stdout");
+  }
+
+  try {
+    return AgyJsonOutputSchema.parse(JSON.parse(trimmed));
+  } catch {
+    // Fallback: parse the last JSON object line in case non-JSON diagnostics preceded it.
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i];
+      if (!line?.startsWith("{")) {
+        continue;
+      }
+      try {
+        return AgyJsonOutputSchema.parse(JSON.parse(line));
+      } catch {
+        // Keep searching upward.
+      }
+    }
+    throw new Error(`Unable to parse agy JSON output: ${trimmed.slice(0, 400)}`);
+  }
+}
+
+function createAbortError(message = "agy execution cancelled"): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+export async function runAgy(
+  job: ExecutorJob,
+  workspace: PreparedWorkspace,
+  signal: AbortSignal | undefined,
+  options: RunAgyOptions,
+): Promise<AgentRunResult> {
+  const extraEnv: Record<string, string> = {};
+  if (job.role === "implementer" && job.gitIdentity) {
+    extraEnv.GIT_AUTHOR_NAME = job.gitIdentity.name;
+    extraEnv.GIT_AUTHOR_EMAIL = job.gitIdentity.email;
+    extraEnv.GIT_COMMITTER_NAME = job.gitIdentity.name;
+    extraEnv.GIT_COMMITTER_EMAIL = job.gitIdentity.email;
+  }
+
+  const env = buildSanitizedEnv(options.baseEnv, extraEnv);
+  const timeoutMs =
+    parseDurationMs(job.timeout) + (options.safetyTimeoutBufferMs ?? SAFETY_TIMEOUT_BUFFER_MS);
+
+  const runOnce = async (includeResume: boolean) => {
+    const args = buildAgyArgs(job, includeResume);
+    return runProcess(options.agyBinary, args, {
+      cwd: workspace.path,
+      env,
+      stdin: job.prompt,
+      signal,
+      timeoutMs,
+      killGraceMs: options.killGraceMs,
+    });
+  };
+
+  let resumedFallback = false;
+  let result = await runOnce(Boolean(job.resumeConversationId));
+
+  if (result.aborted) {
+    throw createAbortError();
+  }
+  if (result.timedOut) {
+    throw new Error(`agy timed out after ${job.timeout} (role=${job.role}, job=${job.id})`);
+  }
+
+  if (result.exitCode !== 0 && job.resumeConversationId) {
+    resumedFallback = true;
+    result = await runOnce(false);
+    if (result.aborted) {
+      throw createAbortError();
+    }
+    if (result.timedOut) {
+      throw new Error(`agy timed out after ${job.timeout} (role=${job.role}, job=${job.id})`);
+    }
+  }
+
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.trim() || result.stdout.trim() || `exit code ${result.exitCode}`;
+    throw new Error(`agy failed (${result.exitCode}): ${detail.slice(0, 600)}`);
+  }
+
+  const parsed = parseAgyOutput(result.stdout);
+  if (parsed.status.toUpperCase() !== "SUCCESS") {
+    throw new Error(
+      `agy reported non-success status "${parsed.status}": ${parsed.response.slice(0, 400)}`,
+    );
+  }
+
+  return {
+    conversationId: parsed.conversation_id,
+    status: parsed.status,
+    response: parsed.response,
+    durationSeconds: parsed.duration_seconds,
+    numTurns: parsed.num_turns,
+    resumedFallback,
+  };
+}

@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node -e \"import('node:fs').then((fs) => fs.cpSync('src/executor/schemas', 'dist/executor/schemas', { recursive: true }))\"",
     "dev": "tsx src/cli.ts"
   },
   "dependencies": {
