@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout release tag
+        if: steps.release.outputs.release_created == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.tag_name }}
+
+      - name: Set up Node.js 22
+        if: steps.release.outputs.release_created == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and verify release
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run check
+          npm run typecheck
+          npm test
+          npm run build
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const plugin = JSON.parse(fs.readFileSync("plugin/plugin.json", "utf8"));
+            if (typeof pkg.version !== "string" || !pkg.version) {
+              throw new Error("package.json is missing a valid version");
+            }
+            if (typeof plugin.version !== "string" || !plugin.version) {
+              throw new Error("plugin/plugin.json is missing a valid version");
+            }
+            if (plugin.version !== pkg.version) {
+              throw new Error(`Version mismatch: plugin/plugin.json (${plugin.version}) !== package.json (${pkg.version})`);
+            }
+            const expected = process.env.RELEASE_VERSION;
+            if (expected && pkg.version !== expected) {
+              throw new Error(`Version mismatch: package.json (${pkg.version}) !== release version (${expected})`);
+            }
+          '
+
+      - name: Assemble staging directory and pre-bundle production node_modules
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP}/add-kit-stage"
+          ARTIFACTS_DIR="${RUNNER_TEMP}/add-kit-artifacts"
+          rm -rf "${STAGE_DIR}" "${ARTIFACTS_DIR}"
+          mkdir -p "${STAGE_DIR}" "${ARTIFACTS_DIR}"
+
+          cp -R dist "${STAGE_DIR}/dist"
+          cp -R templates "${STAGE_DIR}/templates"
+          cp -R plugin "${STAGE_DIR}/plugin"
+          cp package.json package-lock.json "${STAGE_DIR}/"
+
+          if [ -f scripts/install.sh ]; then
+            mkdir -p "${STAGE_DIR}/scripts"
+            cp scripts/install.sh "${STAGE_DIR}/scripts/install.sh"
+            chmod +x "${STAGE_DIR}/scripts/install.sh"
+            cp scripts/install.sh "${ARTIFACTS_DIR}/install.sh"
+          fi
+
+          chmod +x "${STAGE_DIR}/dist/cli.js"
+          (cd "${STAGE_DIR}" && npm ci --omit=dev)
+
+      - name: Pack release tarball and generate SHA256SUMS
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP}/add-kit-stage"
+          ARTIFACTS_DIR="${RUNNER_TEMP}/add-kit-artifacts"
+          TARBALL_NAME="add-kit-${TAG_NAME}.tar.gz"
+
+          tar -czf "${ARTIFACTS_DIR}/${TARBALL_NAME}" -C "${STAGE_DIR}" .
+          (cd "${ARTIFACTS_DIR}" && sha256sum "${TARBALL_NAME}" > SHA256SUMS)
+
+      - name: Smoke-test unpacked tarball
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          ARTIFACTS_DIR="${RUNNER_TEMP}/add-kit-artifacts"
+          SMOKE_DIR="${RUNNER_TEMP}/add-kit-smoke"
+          TARBALL_NAME="add-kit-${TAG_NAME}.tar.gz"
+
+          (cd "${ARTIFACTS_DIR}" && sha256sum -c SHA256SUMS)
+
+          if tar -tzf "${ARTIFACTS_DIR}/${TARBALL_NAME}" | grep -E '(^|/)\.git(/|$)|(^|/)\.env(\.|$)|\.pem$'; then
+            echo "ERROR: Forbidden file detected in release tarball" >&2
+            exit 1
+          fi
+
+          rm -rf "${SMOKE_DIR}"
+          mkdir -p "${SMOKE_DIR}"
+          tar -xzf "${ARTIFACTS_DIR}/${TARBALL_NAME}" -C "${SMOKE_DIR}"
+
+          EXPECTED_VERSION="${RELEASE_VERSION:-$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')}"
+          ACTUAL_VERSION="$(node "${SMOKE_DIR}/dist/cli.js" --version)"
+          if [ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]; then
+            echo "ERROR: Expected CLI version ${EXPECTED_VERSION}, got ${ACTUAL_VERSION}" >&2
+            exit 1
+          fi
+
+      - name: Upload release assets
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          ARTIFACTS_DIR="${RUNNER_TEMP}/add-kit-artifacts"
+          TARBALL_NAME="add-kit-${TAG_NAME}.tar.gz"
+
+          ASSETS=(
+            "${ARTIFACTS_DIR}/${TARBALL_NAME}"
+            "${ARTIFACTS_DIR}/SHA256SUMS"
+          )
+          if [ -f "${ARTIFACTS_DIR}/install.sh" ]; then
+            ASSETS+=("${ARTIFACTS_DIR}/install.sh")
+          fi
+
+          gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber
