@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOCAL_CONFIG_PATH, loadLocalConfig } from "./config/index.js";
 import { createDispatcherGitHubClient, createGitOps, Dispatcher } from "./dispatcher/index.js";
 import { formatDoctorReport, runDoctor } from "./doctor.js";
@@ -9,7 +10,22 @@ import { GitHubAppManager } from "./github/index.js";
 import { formatInitReport, runInit } from "./init.js";
 import { StateStore } from "./state/index.js";
 
-export const VERSION = "0.1.0";
+export function readPackageVersion(
+  packageJsonPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json"),
+): string {
+  const raw = readFileSync(packageJsonPath, "utf8");
+  const parsed: unknown = JSON.parse(raw);
+  const version =
+    typeof parsed === "object" && parsed !== null && "version" in parsed
+      ? (parsed as { version?: unknown }).version
+      : undefined;
+  if (typeof version !== "string" || version.trim().length === 0) {
+    throw new Error(`Invalid or missing "version" field in ${packageJsonPath}`);
+  }
+  return version.trim();
+}
+
+export const VERSION = readPackageVersion();
 
 export interface CliIo {
   stdout: (message: string) => void;
@@ -209,7 +225,13 @@ function isDirectExecution(): boolean {
   if (!entry) {
     return false;
   }
-  return pathToFileURL(resolve(entry)).href === import.meta.url;
+  let resolvedEntry: string;
+  try {
+    resolvedEntry = realpathSync(entry);
+  } catch {
+    resolvedEntry = resolve(entry);
+  }
+  return pathToFileURL(resolvedEntry).href === import.meta.url;
 }
 
 if (isDirectExecution()) {

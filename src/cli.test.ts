@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatUsage, runCli, VERSION } from "./cli.js";
+import { formatUsage, readPackageVersion, runCli, VERSION } from "./cli.js";
 
 function createBufferIo() {
   const stdout: string[] = [];
@@ -36,13 +36,35 @@ describe("runCli", () => {
     expect(buffer.getStderr()).toBe("");
   });
 
-  it("prints version and exits 0 for --version", async () => {
-    const buffer = createBufferIo();
-    const exitCode = await runCli(["--version"], buffer.io);
+  it("reads version from package.json and prints it for --version and -v", async () => {
+    const pkgPath = resolve(import.meta.dirname, "..", "package.json");
+    const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as { version: string };
 
-    expect(exitCode).toBe(0);
-    expect(buffer.getStdout()).toBe(`${VERSION}\n`);
-    expect(buffer.getStderr()).toBe("");
+    expect(VERSION).toBe(pkg.version);
+
+    for (const flag of ["--version", "-v"]) {
+      const buffer = createBufferIo();
+      const exitCode = await runCli([flag], buffer.io);
+
+      expect(exitCode).toBe(0);
+      expect(buffer.getStdout()).toBe(`${pkg.version}\n`);
+      expect(buffer.getStderr()).toBe("");
+    }
+  });
+
+  it("throws when package.json is missing a valid version", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "add-kit-cli-version-"));
+    try {
+      const missingPath = join(tempDir, "missing.json");
+      await writeFile(missingPath, JSON.stringify({ name: "add-kit" }), "utf8");
+      expect(() => readPackageVersion(missingPath)).toThrow(/Invalid or missing "version"/);
+
+      const emptyPath = join(tempDir, "empty.json");
+      await writeFile(emptyPath, JSON.stringify({ name: "add-kit", version: "   " }), "utf8");
+      expect(() => readPackageVersion(emptyPath)).toThrow(/Invalid or missing "version"/);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("runs doctor and fails gracefully when config file does not exist", async () => {
