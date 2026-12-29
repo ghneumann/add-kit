@@ -15,36 +15,48 @@ function createBufferIo() {
 }
 
 describe("runCli", () => {
-  it("prints usage and exits 0 when given no arguments", () => {
+  it("prints usage and exits 0 when given no arguments", async () => {
     const buffer = createBufferIo();
-    const exitCode = runCli([], buffer.io);
+    const exitCode = await runCli([], buffer.io);
 
     expect(exitCode).toBe(0);
     expect(buffer.getStdout()).toBe(`${formatUsage()}\n`);
     expect(buffer.getStderr()).toBe("");
   });
 
-  it("prints usage and exits 0 for --help", () => {
+  it("prints usage and exits 0 for --help", async () => {
     const buffer = createBufferIo();
-    const exitCode = runCli(["--help"], buffer.io);
+    const exitCode = await runCli(["--help"], buffer.io);
 
     expect(exitCode).toBe(0);
     expect(buffer.getStdout()).toBe(`${formatUsage()}\n`);
     expect(buffer.getStderr()).toBe("");
   });
 
-  it("prints version and exits 0 for --version", () => {
+  it("prints version and exits 0 for --version", async () => {
     const buffer = createBufferIo();
-    const exitCode = runCli(["--version"], buffer.io);
+    const exitCode = await runCli(["--version"], buffer.io);
 
     expect(exitCode).toBe(0);
     expect(buffer.getStdout()).toBe(`${VERSION}\n`);
     expect(buffer.getStderr()).toBe("");
   });
 
-  it("writes an error to stderr and exits 1 for unknown commands", () => {
+  it("runs doctor and fails gracefully when config file does not exist", async () => {
     const buffer = createBufferIo();
-    const exitCode = runCli(["bogus"], buffer.io);
+    const exitCode = await runCli(
+      ["doctor", "--config", "/tmp/add-kit-missing-xyz.yaml"],
+      buffer.io,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(buffer.getStdout()).toContain("[config]");
+    expect(buffer.getStdout()).toContain("Doctor failed");
+  });
+
+  it("writes an error to stderr and exits 1 for unknown commands", async () => {
+    const buffer = createBufferIo();
+    const exitCode = await runCli(["bogus"], buffer.io);
 
     expect(exitCode).toBe(1);
     expect(buffer.getStdout()).toBe("");

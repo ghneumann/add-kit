@@ -45,5 +45,6 @@ Open a fresh Antigravity App chat to confirm all 5 base role skills (`add-archit
 ## Status
 
 - **Milestone 0** — Repository scaffold & CI (`main`).
-- **Milestone 1** — Global Antigravity plugin & 5 base role skills (`plugin/`).
-- Next: **Milestone 2** — Dispatcher core (`config`, `commands`, `state`, `github`).
+- **Milestone 1** — Global Antigravity plugin & 5 base role skills (`main`).
+- **Milestone 2** — Dispatcher core (`config`, `commands`, `state`, `github`, `add-kit doctor`).
+- Next: **Milestone 3** — Execution engine & polling loop (`roles`, `executor`, `dispatcher`).
