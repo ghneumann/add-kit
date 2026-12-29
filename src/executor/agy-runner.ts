@@ -7,7 +7,7 @@ import type { AgentRunResult, ExecutorJob, PreparedWorkspace } from "./types.js"
 const SAFETY_TIMEOUT_BUFFER_MS = 30_000;
 const MAX_PROMPT_BYTES = 110_000;
 const TRUNCATION_NOTICE = "\n\n[...prompt truncated to fit CLI argument limit...]";
-const PLAN_MODE_SETTINGS = JSON.stringify({ permissions: { allow: ["command(*)"] } });
+const HEADLESS_COMMAND_SETTINGS = JSON.stringify({ permissions: { allow: ["command(*)"] } });
 
 export interface RunAgyOptions {
   agyBinary: string;
@@ -46,11 +46,13 @@ export function buildAgyArgs(
   ];
 
   if (job.role === "implementer") {
-    args.push("--mode", "auto", "--sandbox");
+    // Allow sandboxed commands in headless auto mode so commands flagged by the auto
+    // classifier (e.g., chmod, shell scripts) are not denied; --sandbox enforces OS isolation.
+    args.push("--mode", "auto", "--sandbox", "--settings", HEADLESS_COMMAND_SETTINGS);
   } else {
     // Allow sandboxed commands in headless plan mode so read-only inspection commands
     // (git status/diff/log, grep, etc.) are not auto-denied while file edits stay blocked.
-    args.push("--mode", "plan", "--sandbox", "--settings", PLAN_MODE_SETTINGS);
+    args.push("--mode", "plan", "--sandbox", "--settings", HEADLESS_COMMAND_SETTINGS);
   }
 
   if (job.jsonSchemaPath) {
