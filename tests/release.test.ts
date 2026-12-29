@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
@@ -115,5 +115,38 @@ describe("release configuration and workflow", () => {
     expect(runScripts).toContain("sha256sum");
     expect(runScripts).toContain("--version");
     expect(runScripts).toContain("gh release upload");
+    expect(runScripts).toMatch(/\$\{STAGE_DIR\}\/scripts\/install\.sh/);
+    expect(runScripts).toMatch(/\$\{ARTIFACTS_DIR\}\/install\.sh/);
+  });
+
+  it("ships executable scripts/install.sh and valid systemd user unit templates", async () => {
+    const installStats = await stat(resolve(ROOT_DIR, "scripts", "install.sh"));
+    expect(installStats.mode & 0o111).not.toBe(0);
+
+    const addKitService = await readFile(
+      resolve(ROOT_DIR, "templates", "systemd", "add-kit.service"),
+      "utf8",
+    );
+    expect(addKitService).toContain("ExecStart=%h/.local/bin/add-kit start");
+    expect(addKitService).not.toContain("%h/repos/add-kit");
+
+    const updateService = await readFile(
+      resolve(ROOT_DIR, "templates", "systemd", "add-kit-update.service"),
+      "utf8",
+    );
+    expect(updateService).toContain("Type=oneshot");
+    expect(updateService).toContain("ExecStart=%h/.local/bin/add-kit-update");
+    expect(updateService).toContain(
+      'Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"',
+    );
+
+    const updateTimer = await readFile(
+      resolve(ROOT_DIR, "templates", "systemd", "add-kit-update.timer"),
+      "utf8",
+    );
+    expect(updateTimer).toContain("OnBootSec=5m");
+    expect(updateTimer).toContain("OnUnitActiveSec=6h");
+    expect(updateTimer).toContain("RandomizedDelaySec=15m");
+    expect(updateTimer).toContain("Persistent=true");
   });
 });

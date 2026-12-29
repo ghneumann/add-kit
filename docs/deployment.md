@@ -1,15 +1,75 @@
 # Onboarding & Deployment Guide
 
-Operational guide for onboarding repositories into **`add-kit`**, running the dispatcher persistently with `systemd --user`, deploying on a headless Linux server, and enforcing the `agent-review` required check on `main`.
+Operational guide for installing and updating **`add-kit`** from GitHub Releases, onboarding repositories, running the dispatcher persistently with `systemd --user`, deploying on a headless Linux server, and enforcing the `agent-review` required check on `main`.
 
 ---
 
-## 1. Onboarding a Repository (`add-kit init`)
+## 1. Installing & Updating `add-kit`
 
-Build `add-kit` once (`npm ci && npm run build`) and scaffold starter templates into any target repository:
+On Linux hosts with Node.js 22+ (on `PATH` or via `nvm` under `~/.nvm/versions/node/`) and an authenticated GitHub CLI (`gh auth login`), install the latest release in one command:
 
 ```bash
-node dist/cli.js init /path/to/repos/<repo>
+gh release download --repo ghneumann/add-kit -p install.sh -O - | bash
+```
+
+### Atomic XDG Install Layout
+
+`scripts/install.sh` verifies `SHA256SUMS` before extracting, smoke-tests `dist/cli.js --version`, and installs everything under standard XDG paths (no `sudo` required, never touches `~/.config/add-kit/`):
+
+| Path | Purpose |
+| :--- | :--- |
+| `~/.local/share/add-kit/releases/<tag>/` | Unpacked immutable release (CLI, `templates/`, `plugin/`, `scripts/`) |
+| `~/.local/share/add-kit/current` | Atomic symlink pointing to `releases/<tag>` |
+| `~/.local/bin/add-kit` | Executable wrapper pinning the resolved Node.js 22+ binary (immune to `nvm` shell switches) |
+| `~/.local/bin/add-kit-update` | Symlink to `current/scripts/install.sh` |
+| `~/.gemini/config/plugins/add-kit` | Symlink to `current/plugin` (keeps base role skills version-locked with the CLI) |
+| `~/.config/systemd/user/add-kit-update.{service,timer}` | `systemd --user` auto-update units (installed unless `--no-timer` is passed) |
+
+### Installer & Updater Flags
+
+| Flag | Default | Purpose |
+| :--- | :--- | :--- |
+| `<tag>` | Latest release | Pin or roll back to a specific release tag (e.g. `v0.2.0`) |
+| `--no-timer` | `false` | Skip installing/enabling `add-kit-update.timer` |
+| `--keep <N>` | `3` | Number of release directories to retain (never prunes the active release) |
+| `--repo <owner/repo>` | `ghneumann/add-kit` | GitHub repository to download releases from |
+| `--force` | `false` | Re-download and reinstall the target tag even if already present |
+| `--dry-run` | `false` | Print planned actions without modifying any files or `systemd` units |
+
+### Manual Updates & Rollbacks
+
+```bash
+# Update to the latest GitHub Release
+add-kit-update
+
+# Pin or roll back to a specific release
+add-kit-update v0.2.0
+
+# Preview without making changes
+add-kit-update --dry-run
+```
+
+### Automatic Updates (`add-kit-update.timer`)
+
+Unless `--no-timer` is passed, the installer enables `add-kit-update.timer` (runs 5 minutes after boot and every 6 hours with a 15-minute randomized delay and `Persistent=true`). If `systemd --user` is unavailable (for example inside a container or CI), the installer skips enabling the timer and exits `0`.
+
+```bash
+systemctl --user status add-kit-update.timer
+systemctl --user list-timers add-kit-update.timer
+journalctl --user -u add-kit-update.service -f
+systemctl --user disable --now add-kit-update.timer
+```
+
+**Idle-safe daemon restarts:** When `add-kit.service` is active and a new release is activated, `add-kit-update` checks whether `add-kit.service` has any active `agy` child processes. If a job is running, the restart is deferred cleanly (exit `0`). On the next idle timer tick, `add-kit-update` detects that the running `add-kit.service` process predates `~/.local/share/add-kit/current` and restarts it automatically.
+
+---
+
+## 2. Onboarding a Repository (`add-kit init`)
+
+Scaffold starter templates into any target repository:
+
+```bash
+add-kit init /path/to/repos/<repo>
 ```
 
 By default, `add-kit init` skips any file that already exists so custom configs are never clobbered. Pass `--force` (`-f`) to overwrite existing template files.
@@ -38,25 +98,20 @@ By default, `add-kit init` skips any file that already exists so custom configs 
 7. **Verify with `doctor`**:
 
    ```bash
-   node dist/cli.js doctor
+   add-kit doctor
    ```
 
    Confirm all checks pass (local config, `agy --version`, `0600` key permissions, all 3 bot identities, local checkout path, and GitHub App repository access).
 
 ---
 
-## 2. Running Persistently with `systemd --user`
+## 3. Running Persistently with `systemd --user`
 
-An example service unit is included at [`templates/systemd/add-kit.service`](../templates/systemd/add-kit.service).
+A service unit template is included at [`templates/systemd/add-kit.service`](../templates/systemd/add-kit.service) (and installed under `~/.local/share/add-kit/current/templates/systemd/add-kit.service`). It runs `%h/.local/bin/add-kit start` so upgrades and rollbacks work without editing the unit file.
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp templates/systemd/add-kit.service ~/.config/systemd/user/add-kit.service
-```
-
-Edit `~/.config/systemd/user/add-kit.service` so `WorkingDirectory`, `PATH`, and `ExecStart` match your local `node`, `agy`, and `add-kit` paths (check `which node` and `which agy`). Then reload and enable:
-
-```bash
+cp ~/.local/share/add-kit/current/templates/systemd/add-kit.service ~/.config/systemd/user/add-kit.service
 systemctl --user daemon-reload
 systemctl --user enable --now add-kit.service
 ```
@@ -77,7 +132,7 @@ loginctl enable-linger "$USER"
 
 ---
 
-## 3. Linux Server Deployment Notes
+## 4. Linux Server Deployment Notes
 
 Moving the dispatcher from a workstation to a dedicated Linux server requires no architectural changes:
 
@@ -90,7 +145,7 @@ Moving the dispatcher from a workstation to a dedicated Linux server requires no
 
 ---
 
-## 4. Enabling `agent-review` as a Required Status Check on `main`
+## 5. Enabling `agent-review` as a Required Status Check on `main`
 
 GitHub only lets you select a status check in Branch Protection or Repository Rulesets **after that check has been reported at least once** on the repository.
 

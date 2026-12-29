@@ -1,0 +1,20 @@
+# systemd user timer that periodically updates add-kit from GitHub Releases.
+#
+# Installed automatically by scripts/install.sh unless --no-timer is passed.
+# Status:
+#   systemctl --user status add-kit-update.timer
+#   systemctl --user list-timers add-kit-update.timer
+# Disable:
+#   systemctl --user disable --now add-kit-update.timer
+
+[Unit]
+Description=Periodically check for add-kit updates
+
+[Timer]
+OnBootSec=5m
+OnUnitActiveSec=6h
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+# systemd user oneshot service for updating add-kit from GitHub Releases.
+#
+# Installed automatically by scripts/install.sh unless --no-timer is passed.
+# Manual trigger:
+#   systemctl --user start add-kit-update.service
+# Logs:
+#   journalctl --user -u add-kit-update.service -f
+
+[Unit]
+Description=Update add-kit to the latest GitHub Release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=%h/.local/bin/add-kit-update
