@@ -1,4 +1,5 @@
 export {
+  boundPromptBytes,
   buildAgyArgs,
   buildEffectivePrompt,
   type RunAgyOptions,

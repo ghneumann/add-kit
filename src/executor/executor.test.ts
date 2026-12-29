@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  boundPromptBytes,
   buildAgyArgs,
   buildSanitizedEnv,
   type ExecutorJob,
@@ -131,7 +132,6 @@ describe("executor helpers", () => {
     };
 
     expect(buildAgyArgs(baseJob, true)).toEqual([
-      "-p",
       "--output-format",
       "json",
       "--model",
@@ -142,6 +142,7 @@ describe("executor helpers", () => {
       "plan",
       "--conversation",
       "conv-123",
+      "--print=hello",
     ]);
 
     expect(
@@ -154,9 +155,9 @@ describe("executor helpers", () => {
           effort: "high",
         },
         false,
+        "- leading dash\nline 2",
       ),
     ).toEqual([
-      "-p",
       "--output-format",
       "json",
       "--model",
@@ -172,12 +173,18 @@ describe("executor helpers", () => {
       "add-kit",
       "--effort",
       "high",
+      "--print=- leading dash\nline 2",
     ]);
+
+    const hugePrompt = "é".repeat(70_000);
+    const bounded = boundPromptBytes(hugePrompt);
+    expect(Buffer.byteLength(bounded, "utf8")).toBeLessThanOrEqual(110_000);
+    expect(bounded).toContain("prompt truncated");
   });
 });
 
 describe("runAgy and process cancellation", () => {
-  it("invokes fake agy without GH_TOKEN, reads prompt on stdin, and falls back when resume fails", async () => {
+  it("invokes fake agy without GH_TOKEN, passes prompt via --print=, closes stdin, and falls back when resume fails", async () => {
     const dir = await makeTempDir("add-kit-fake-agy-");
     const logFile = join(dir, "invocations.jsonl");
     const agyScript = join(dir, "fake-agy.mjs");
@@ -188,8 +195,11 @@ describe("runAgy and process cancellation", () => {
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, "utf8");
+const promptArg = args.find((a) => a.startsWith("--print=")) ?? "";
+const prompt = promptArg.slice("--print=".length);
 fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({
   args,
+  prompt,
   stdin,
   ghToken: process.env.GH_TOKEN ?? null,
   githubToken: process.env.GITHUB_TOKEN ?? null,
@@ -248,8 +258,10 @@ process.stdout.write(JSON.stringify({
       .map((line) => JSON.parse(line));
     expect(lines).toHaveLength(2);
     expect(lines[0].args).toContain("--conversation");
+    expect(lines[0].args).not.toContain("-p");
     expect(lines[1].args).not.toContain("--conversation");
-    expect(lines[0].stdin).toBe("Create a plan for #12");
+    expect(lines[0].prompt).toBe("Create a plan for #12");
+    expect(lines[0].stdin).toBe("");
     expect(lines[0].ghToken).toBeNull();
     expect(lines[0].githubToken).toBeNull();
     expect(lines[0].authorName).toBeNull();
@@ -270,8 +282,11 @@ process.stdout.write(JSON.stringify({
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, "utf8");
+const promptArg = args.find((a) => a.startsWith("--print=")) ?? "";
+const prompt = promptArg.slice("--print=".length);
 fs.writeFileSync(${JSON.stringify(logFile)}, JSON.stringify({
   args,
+  prompt,
   stdin,
   ghToken: process.env.GH_TOKEN ?? null,
 }));
@@ -323,11 +338,13 @@ process.stdout.write(JSON.stringify({
     expect(projectIndex).toBeGreaterThan(-1);
     expect(captured.args[projectIndex + 1]).toBe("add-kit");
     expect(captured.args).not.toContain("--add-dir");
+    expect(captured.args).not.toContain("-p");
     expect(captured.ghToken).toBeNull();
-    expect(captured.stdin).toContain("IMPORTANT WORKSPACE ISOLATION");
-    expect(captured.stdin).toContain(worktreeDir);
-    expect(captured.stdin).toContain(localRepoDir);
-    expect(captured.stdin).toContain("Original prompt body");
+    expect(captured.stdin).toBe("");
+    expect(captured.prompt).toContain("IMPORTANT WORKSPACE ISOLATION");
+    expect(captured.prompt).toContain(worktreeDir);
+    expect(captured.prompt).toContain(localRepoDir);
+    expect(captured.prompt).toContain("Original prompt body");
   });
 
   it("escalates SIGTERM to SIGKILL on AbortController cancellation", async () => {

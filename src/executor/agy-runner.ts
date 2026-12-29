@@ -5,6 +5,8 @@ import { type AgyJsonOutput, AgyJsonOutputSchema } from "./schemas.js";
 import type { AgentRunResult, ExecutorJob, PreparedWorkspace } from "./types.js";
 
 const SAFETY_TIMEOUT_BUFFER_MS = 30_000;
+const MAX_PROMPT_BYTES = 110_000;
+const TRUNCATION_NOTICE = "\n\n[...prompt truncated to fit CLI argument limit...]";
 
 export interface RunAgyOptions {
   agyBinary: string;
@@ -13,9 +15,27 @@ export interface RunAgyOptions {
   safetyTimeoutBufferMs?: number;
 }
 
-export function buildAgyArgs(job: ExecutorJob, includeResume: boolean): string[] {
+export function boundPromptBytes(prompt: string, maxBytes: number = MAX_PROMPT_BYTES): string {
+  const buf = Buffer.from(prompt, "utf8");
+  if (buf.byteLength <= maxBytes) {
+    return prompt;
+  }
+
+  const noticeBuf = Buffer.from(TRUNCATION_NOTICE, "utf8");
+  let end = Math.max(0, maxBytes - noticeBuf.byteLength);
+  // Avoid splitting a multi-byte UTF-8 sequence at the cut boundary.
+  while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return `${buf.subarray(0, end).toString("utf8")}${TRUNCATION_NOTICE}`;
+}
+
+export function buildAgyArgs(
+  job: ExecutorJob,
+  includeResume: boolean,
+  promptOverride?: string,
+): string[] {
   const args: string[] = [
-    "-p",
     "--output-format",
     "json",
     "--model",
@@ -45,6 +65,10 @@ export function buildAgyArgs(job: ExecutorJob, includeResume: boolean): string[]
   if (job.effort) {
     args.push("--effort", job.effort);
   }
+
+  // Pass prompt via `--print=<value>` (not bare `-p` + stdin) so `agy` 1.6.x
+  // parses multiline prompts and leading dashes cleanly without consuming the next flag.
+  args.push(`--print=${boundPromptBytes(promptOverride ?? job.prompt)}`);
 
   return args;
 }
@@ -112,12 +136,13 @@ export async function runAgy(
   const timeoutMs =
     parseDurationMs(job.timeout) + (options.safetyTimeoutBufferMs ?? SAFETY_TIMEOUT_BUFFER_MS);
 
+  const effectivePrompt = buildEffectivePrompt(job, workspace);
+
   const runOnce = async (includeResume: boolean) => {
-    const args = buildAgyArgs(job, includeResume);
+    const args = buildAgyArgs(job, includeResume, effectivePrompt);
     return runProcess(options.agyBinary, args, {
       cwd: workspace.path,
       env,
-      stdin: buildEffectivePrompt(job, workspace),
       signal,
       timeoutMs,
       killGraceMs: options.killGraceMs,
