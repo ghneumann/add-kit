@@ -140,6 +140,9 @@ describe("executor helpers", () => {
       "10m",
       "--mode",
       "plan",
+      "--sandbox",
+      "--settings",
+      '{"permissions":{"allow":["command(*)"]}}',
       "--conversation",
       "conv-123",
       "--print=hello",
@@ -345,6 +348,66 @@ process.stdout.write(JSON.stringify({
     expect(captured.prompt).toContain(worktreeDir);
     expect(captured.prompt).toContain(localRepoDir);
     expect(captured.prompt).toContain("Original prompt body");
+  });
+
+  it("rejects empty responses and surfaces denied headless permissions", async () => {
+    const dir = await makeTempDir("add-kit-empty-agy-");
+    const deniedScript = join(dir, "denied-agy.mjs");
+    const emptyScript = join(dir, "empty-agy.mjs");
+
+    await writeFile(
+      deniedScript,
+      `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-denied",
+  status: "SUCCESS",
+  response: "",
+  num_turns: 1,
+  denied_actions: [{ action: "command", display_name: "Bash" }],
+}) + "\\n");
+`,
+      "utf8",
+    );
+    await writeFile(
+      emptyScript,
+      `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-empty",
+  status: "SUCCESS",
+  response: "   ",
+  num_turns: 1,
+}) + "\\n");
+`,
+      "utf8",
+    );
+    await chmod(deniedScript, 0o755);
+    await chmod(emptyScript, 0o755);
+
+    const job: ExecutorJob = {
+      id: "plan-empty",
+      role: "planner",
+      repoSlug: "octo/demo",
+      localRepoPath: dir,
+      worktreesDir: dir,
+      ref: "origin/main",
+      prompt: "Plan",
+      model: "gemini-4-neon-high",
+      timeout: "1m",
+    };
+    const ws = {
+      kind: "ephemeral" as const,
+      path: dir,
+      localRepoPath: dir,
+      baseCommitSha: "abc",
+      isNew: true,
+    };
+
+    await expect(runAgy(job, ws, undefined, { agyBinary: deniedScript })).rejects.toThrow(
+      /denied headless permissions.*Bash \(command\)/,
+    );
+    await expect(runAgy(job, ws, undefined, { agyBinary: emptyScript })).rejects.toThrow(
+      /empty response/,
+    );
   });
 
   it("escalates SIGTERM to SIGKILL on AbortController cancellation", async () => {

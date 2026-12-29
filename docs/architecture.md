@@ -244,7 +244,7 @@ Verified against `agy` `1.6.4` authenticated with a Google AI Pro account:
 | `-p`, `--print` | Non-interactive headless prompt execution |
 | `--output-format json` | Returns structured JSON with `conversation_id`, `status`, `response`, timing, and token usage |
 | `--conversation <id>` (aliases `-r`, `--resume`) | Resumes saved conversation for `implementer` (`/fix`) and `planner` (follow-up `/plan`) |
-| `--mode plan` | Read-only mode for `planner` and `reviewer` |
+| `--mode plan --sandbox --settings '{"permissions":{"allow":["command(*)"]}}'` | Read-only mode for headless `planner` and `reviewer` runs, allowing sandboxed inspection commands (`git status/diff/log`, `grep`, etc.) without auto-denying them |
 | `--mode auto --sandbox` | Autonomous execution with OS-level terminal sandbox (`nsjail` on Linux) for `implementer` |
 | `--json-schema <path>` | Enforces strict structured JSON output for `reviewer` |
 | `--print-timeout <duration>` | Built-in per-job timeout guard (e.g., `20m`) |
