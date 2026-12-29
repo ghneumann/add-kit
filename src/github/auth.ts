@@ -13,11 +13,21 @@ export interface GitHubAppInstance {
 
 export type AppFactory = (options: { appId: number; privateKey: string }) => GitHubAppInstance;
 
+const silentLog = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
+
+const SilentOctokit = Octokit.defaults({ log: silentLog });
+
 function defaultAppFactory(options: { appId: number; privateKey: string }): GitHubAppInstance {
   const app = new App({
     appId: options.appId,
     privateKey: options.privateKey,
-    Octokit,
+    Octokit: SilentOctokit,
+    log: silentLog,
   });
   return {
     octokit: app.octokit,
@@ -29,6 +39,7 @@ export interface GitHubAppManagerOptions {
   apps: LocalConfig["apps"];
   cache?: GitHubCache;
   appFactory?: AppFactory;
+  publicOctokit?: RestOctokit;
   readKeyFile?: (path: string) => Promise<string>;
 }
 
@@ -42,6 +53,7 @@ export class GitHubAppManager {
   private readonly appsConfig: LocalConfig["apps"];
   private readonly cache?: GitHubCache;
   private readonly appFactory: AppFactory;
+  private readonly publicOctokit: RestOctokit;
   private readonly readKeyFile: (path: string) => Promise<string>;
   private readonly appInstances = new Map<DispatchedRole, GitHubAppInstance>();
 
@@ -49,6 +61,7 @@ export class GitHubAppManager {
     this.appsConfig = options.apps;
     this.cache = options.cache;
     this.appFactory = options.appFactory ?? defaultAppFactory;
+    this.publicOctokit = options.publicOctokit ?? new SilentOctokit();
     this.readKeyFile = options.readKeyFile ?? ((filePath: string) => readFile(filePath, "utf8"));
   }
 
@@ -99,9 +112,18 @@ export class GitHubAppManager {
     return data.token;
   }
 
-  async resolveBotIdentity(role: DispatchedRole): Promise<BotGitIdentity> {
+  async resolveBotIdentity(role: DispatchedRole, repoSlug?: string): Promise<BotGitIdentity> {
     const slug = this.appsConfig[role].slug;
     const login = `${slug}[bot]`;
+
+    const app = await this.getApp(role);
+    const { data: appMeta } = await app.octokit.rest.apps.getAuthenticated();
+    if (appMeta?.slug && appMeta.slug.toLowerCase() !== slug.toLowerCase()) {
+      throw new Error(
+        `App slug mismatch for role "${role}": configured "${slug}", authenticated as "${appMeta.slug}"`,
+      );
+    }
+
     const cachedId = this.cache?.getBotUserId(slug);
     if (cachedId !== undefined) {
       return {
@@ -111,8 +133,10 @@ export class GitHubAppManager {
       };
     }
 
-    const app = await this.getApp(role);
-    const { data } = await app.octokit.rest.users.getByUsername({ username: login });
+    const userClient = repoSlug
+      ? await this.getInstallationOctokit(role, repoSlug)
+      : this.publicOctokit;
+    const { data } = await userClient.rest.users.getByUsername({ username: login });
     this.cache?.setBotUserId(slug, data.id);
 
     return {

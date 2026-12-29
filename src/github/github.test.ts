@@ -27,13 +27,17 @@ function createMemoryCache(): GitHubCache {
 }
 
 describe("GitHubAppManager", () => {
-  it("caches installation IDs, bot user IDs, mints tokens, and verifies repo access", async () => {
+  it("caches installation IDs, resolves bot identity via public client, mints tokens, and verifies repo access", async () => {
     const cache = createMemoryCache();
+    const getAuthenticated = vi.fn().mockResolvedValue({ data: { slug: "demo-planner" } });
     const getRepoInstallation = vi.fn().mockResolvedValue({ data: { id: 7001 } });
     const createInstallationAccessToken = vi
       .fn()
       .mockResolvedValue({ data: { token: "ghs_secret_token_value" } });
-    const getByUsername = vi.fn().mockResolvedValue({ data: { id: 424242 } });
+    const appUsersGetByUsername = vi.fn(() => {
+      throw new Error("App-JWT client must not call users.getByUsername");
+    });
+    const publicUsersGetByUsername = vi.fn().mockResolvedValue({ data: { id: 424242 } });
     const reposGet = vi
       .fn()
       .mockResolvedValue({ data: { full_name: "octo/demo", default_branch: "main" } });
@@ -46,8 +50,14 @@ describe("GitHubAppManager", () => {
 
     const appOctokit = {
       rest: {
-        apps: { getRepoInstallation, createInstallationAccessToken },
-        users: { getByUsername },
+        apps: { getAuthenticated, getRepoInstallation, createInstallationAccessToken },
+        users: { getByUsername: appUsersGetByUsername },
+      },
+    } as unknown as RestOctokit;
+
+    const publicOctokit = {
+      rest: {
+        users: { getByUsername: publicUsersGetByUsername },
       },
     } as unknown as RestOctokit;
 
@@ -65,6 +75,7 @@ describe("GitHubAppManager", () => {
       },
       cache,
       appFactory,
+      publicOctokit,
       readKeyFile,
     });
 
@@ -76,7 +87,8 @@ describe("GitHubAppManager", () => {
       userId: 424242,
     });
     expect(identity2).toEqual(identity1);
-    expect(getByUsername).toHaveBeenCalledTimes(1);
+    expect(publicUsersGetByUsername).toHaveBeenCalledTimes(1);
+    expect(appUsersGetByUsername).not.toHaveBeenCalled();
 
     const access = await manager.verifyRepoAccess("planner", "octo/demo");
     expect(access).toEqual({
@@ -94,6 +106,49 @@ describe("GitHubAppManager", () => {
     expect(token).toBe("ghs_secret_token_value");
     // Second call uses cached installation ID
     expect(getRepoInstallation).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects mismatched app slug and uses installation client when repoSlug is provided", async () => {
+    const getAuthenticated = vi.fn().mockResolvedValue({ data: { slug: "wrong-slug" } });
+    const getAuthenticatedImpl = vi.fn().mockResolvedValue({ data: { slug: "demo-implementer" } });
+    const installUsersGetByUsername = vi.fn().mockResolvedValue({ data: { id: 9001 } });
+    const publicUsersGetByUsername = vi.fn();
+
+    const manager = new GitHubAppManager({
+      apps: {
+        planner: { appId: 1, slug: "demo-planner", privateKeyPath: "/k/planner.pem" },
+        implementer: { appId: 2, slug: "demo-implementer", privateKeyPath: "/k/impl.pem" },
+        reviewer: { appId: 3, slug: "demo-reviewer", privateKeyPath: "/k/rev.pem" },
+      },
+      publicOctokit: {
+        rest: { users: { getByUsername: publicUsersGetByUsername } },
+      } as unknown as RestOctokit,
+      readKeyFile: vi.fn().mockResolvedValue("FAKE_PEM_CONTENT"),
+      appFactory: ({ appId }) => ({
+        octokit: {
+          rest: {
+            apps: {
+              getAuthenticated: appId === 1 ? getAuthenticated : getAuthenticatedImpl,
+              getRepoInstallation: vi.fn().mockResolvedValue({ data: { id: 55 } }),
+            },
+          },
+        } as unknown as RestOctokit,
+        getInstallationOctokit: vi.fn().mockResolvedValue({
+          rest: { users: { getByUsername: installUsersGetByUsername } },
+        } as unknown as RestOctokit),
+      }),
+    });
+
+    await expect(manager.resolveBotIdentity("planner")).rejects.toThrow(/App slug mismatch/);
+
+    const implIdentity = await manager.resolveBotIdentity("implementer", "octo/demo");
+    expect(implIdentity).toEqual({
+      name: "demo-implementer[bot]",
+      email: "9001+demo-implementer[bot]@users.noreply.github.com",
+      userId: 9001,
+    });
+    expect(installUsersGetByUsername).toHaveBeenCalledTimes(1);
+    expect(publicUsersGetByUsername).not.toHaveBeenCalled();
   });
 });
 
