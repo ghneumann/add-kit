@@ -152,6 +152,32 @@ describe("executor helpers", () => {
       buildAgyArgs(
         {
           ...baseJob,
+          role: "reviewer",
+          jsonSchemaPath: "/reviewer-schema.json",
+        },
+        false,
+      ),
+    ).toEqual([
+      "--output-format",
+      "json",
+      "--model",
+      "gemini-4-neon-high",
+      "--print-timeout",
+      "10m",
+      "--mode",
+      "plan",
+      "--sandbox",
+      "--settings",
+      '{"permissions":{"allow":["command(*)"]}}',
+      "--json-schema",
+      "/reviewer-schema.json",
+      "--print=hello",
+    ]);
+
+    expect(
+      buildAgyArgs(
+        {
+          ...baseJob,
           role: "implementer",
           jsonSchemaPath: "/schema.json",
           antigravityProject: "add-kit",
@@ -170,6 +196,8 @@ describe("executor helpers", () => {
       "--mode",
       "auto",
       "--sandbox",
+      "--settings",
+      '{"permissions":{"allow":["command(*)"]}}',
       "--json-schema",
       "/schema.json",
       "--project",
@@ -245,6 +273,7 @@ process.stdout.write(JSON.stringify({
         agyBinary: agyScript,
         baseEnv: {
           ...process.env,
+          GIT_AUTHOR_NAME: undefined,
           GH_TOKEN: "ghs_must_not_leak",
           GITHUB_TOKEN: "ghp_must_not_leak",
         },
