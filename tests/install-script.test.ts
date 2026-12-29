@@ -420,7 +420,7 @@ if [ "\${1:-}" = "--user" ] && [ "\${2:-}" = "is-active" ]; then
 fi
 if [ "\${1:-}" = "--user" ] && [ "\${2:-}" = "show" ]; then
   if [[ "$*" == *"MainPID"* ]]; then
-    echo "999999"
+    echo "${String(process.pid)}"
     exit 0
   fi
   if [[ "$*" == *"ExecMainStartTimestamp"* ]]; then
@@ -487,13 +487,44 @@ exit "$(cat "${sb.pgrepExitFile}")"
     expect(idleUpToDate.status, idleUpToDate.stderr).toBe(0);
     expect(await readFile(sb.systemctlLog, "utf8")).not.toContain("restart add-kit.service");
 
-    // 5. Gracefully skips systemd --user timer enablement when unavailable (containers/CI).
+    // 4b. Fallback to `ps -o etimes=` with a live PID when ExecMainStartTimestamp is empty.
+    const currentLink = join(sb.home, ".local", "share", "add-kit", "current");
+    await writeFile(sb.startTimestampFile, "", "utf8");
+
+    await writeFile(sb.systemctlLog, "", "utf8");
+    execFileSync("touch", ["-h", "-d", "+60 seconds", currentLink]);
+    const psFallbackRestart = runInstaller(sb, []);
+    expect(psFallbackRestart.status, psFallbackRestart.stderr).toBe(0);
+    expect(await readFile(sb.systemctlLog, "utf8")).toContain("--user restart add-kit.service");
+
+    await writeFile(sb.systemctlLog, "", "utf8");
+    execFileSync("touch", ["-h", "-d", "-60 seconds", currentLink]);
+    const psFallbackNoRestart = runInstaller(sb, []);
+    expect(psFallbackNoRestart.status, psFallbackNoRestart.stderr).toBe(0);
+    expect(await readFile(sb.systemctlLog, "utf8")).not.toContain("restart add-kit.service");
+
+    // 5. Gracefully skips systemd --user timer enablement and is-active when unavailable (containers/CI).
     await writeFile(sb.systemctlLog, "", "utf8");
     await writeFile(sb.systemctlStateFile, "unavailable", "utf8");
 
     const noSystemd = runInstaller(sb, []);
     expect(noSystemd.status, noSystemd.stderr).toBe(0);
     expect(noSystemd.stdout).toContain("systemd --user is unavailable");
-    expect(await readFile(sb.systemctlLog, "utf8")).not.toContain("enable --now");
+    expect(noSystemd.stderr).toBe("");
+    const unavailableLog = await readFile(sb.systemctlLog, "utf8");
+    expect(unavailableLog).not.toContain("enable --now");
+    expect(unavailableLog).not.toContain("is-active");
+  });
+
+  it("rejects invalid release tags starting with '-' or '.'", async () => {
+    const sb = await createSandbox();
+
+    const leadingDot = runInstaller(sb, ["--no-timer", ".hidden"]);
+    expect(leadingDot.status).not.toBe(0);
+    expect(leadingDot.stderr).toContain("Invalid release tag");
+
+    const leadingDash = runInstaller(sb, ["--no-timer", "--", "--injected"]);
+    expect(leadingDash.status).not.toBe(0);
+    expect(leadingDash.stderr).toContain("Invalid release tag");
   });
 });

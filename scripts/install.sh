@@ -51,10 +51,7 @@ EOF
 
 validate_tag() {
   local tag="$1"
-  if [ -z "$tag" ] || [ "$tag" = "." ] || [ "$tag" = ".." ]; then
-    return 1
-  fi
-  [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]]
+  [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
 }
 
 validate_repo() {
@@ -159,12 +156,18 @@ service_predates_current() {
     return 1
   fi
 
-  if [[ "$main_pid" =~ ^[1-9][0-9]*$ ]] && [ -d "/proc/$main_pid" ]; then
-    proc_start="$(stat -c '%Y' "/proc/$main_pid" 2>/dev/null || true)"
-  else
-    start_ts="$(systemctl --user show -p ExecMainStartTimestamp --value add-kit.service </dev/null 2>/dev/null || true)"
-    if [ -n "$start_ts" ]; then
-      proc_start="$(date -d "$start_ts" +%s 2>/dev/null || true)"
+  start_ts="$(systemctl --user show -p ExecMainStartTimestamp --value add-kit.service </dev/null 2>/dev/null || true)"
+  if [ -n "$start_ts" ] && [ "$start_ts" != "n/a" ]; then
+    proc_start="$(date -d "$start_ts" +%s 2>/dev/null || true)"
+  fi
+
+  if ! [[ "$proc_start" =~ ^[0-9]+$ ]] && [[ "$main_pid" =~ ^[1-9][0-9]*$ ]] && command -v ps >/dev/null 2>&1; then
+    local etimes
+    etimes="$(ps -o etimes= -p "$main_pid" </dev/null 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ "$etimes" =~ ^[0-9]+$ ]]; then
+      local now_sec
+      now_sec="$(date +%s)"
+      proc_start=$((now_sec - etimes))
     fi
   fi
 
@@ -570,7 +573,7 @@ EOF
     fi
   fi
 
-  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet add-kit.service </dev/null; then
+  if has_systemd_user && systemctl --user is-active --quiet add-kit.service </dev/null 2>/dev/null; then
     local main_pid
     main_pid="$(systemctl --user show -p MainPID --value add-kit.service </dev/null 2>/dev/null || true)"
     local needs_restart="false"
