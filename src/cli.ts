@@ -6,6 +6,7 @@ import { createDispatcherGitHubClient, createGitOps, Dispatcher } from "./dispat
 import { formatDoctorReport, runDoctor } from "./doctor.js";
 import { WorktreeExecutor } from "./executor/index.js";
 import { GitHubAppManager } from "./github/index.js";
+import { formatInitReport, runInit } from "./init.js";
 import { StateStore } from "./state/index.js";
 
 export const VERSION = "0.1.0";
@@ -74,12 +75,13 @@ export function formatUsage(): string {
     "Usage: add-kit <command>",
     "",
     "Commands:",
-    "  start          Start the multi-repo polling dispatcher",
-    "  doctor         Verify GitHub App credentials, key permissions, and local setup",
-    "  init           Scaffold starter templates into a repository (coming in Milestone 4)",
+    "  start                       Start the multi-repo polling dispatcher",
+    "  doctor                      Verify GitHub App credentials, key permissions, and local setup",
+    "  init <repo-path> [--force]  Scaffold starter templates into a repository",
     "",
     "Options:",
     "  --config PATH  Path to local dispatcher config (default: ~/.config/add-kit/config.yaml)",
+    "  --force, -f    Overwrite existing files when running init",
     "  -h, --help     Show this help message",
     "  -v, --version  Show version number",
   ].join("\n");
@@ -104,6 +106,35 @@ function parseConfigFlag(args: readonly string[]): { configPath?: string; error?
     }
   }
   return {};
+}
+
+function parseInitArgs(args: readonly string[]): {
+  repoPath?: string;
+  force: boolean;
+  error?: string;
+} {
+  let repoPath: string | undefined;
+  let force = false;
+
+  for (const arg of args) {
+    if (arg === "--force" || arg === "-f") {
+      force = true;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return { force, error: `Unknown option for init: ${arg}` };
+    }
+    if (repoPath !== undefined) {
+      return { force, error: `Unexpected argument for init: ${arg}` };
+    }
+    repoPath = arg;
+  }
+
+  if (!repoPath) {
+    return { force, error: "Missing required <repo-path> argument for init" };
+  }
+
+  return { repoPath, force };
 }
 
 export async function runCli(
@@ -153,8 +184,20 @@ export async function runCli(
   }
 
   if (command === "init") {
-    io.stderr('Command "init" is not implemented yet (coming in Milestone 4).\n');
-    return 1;
+    const parsed = parseInitArgs(argv.slice(1));
+    if (parsed.error || !parsed.repoPath) {
+      io.stderr(`${parsed.error ?? "Invalid arguments for init"}\n\n${formatUsage()}\n`);
+      return 1;
+    }
+    try {
+      const result = await runInit({ repoPath: parsed.repoPath, force: parsed.force });
+      io.stdout(`${formatInitReport(result)}\n`);
+      return 0;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      io.stderr(`Failed to initialize repository: ${message}\n`);
+      return 1;
+    }
   }
 
   io.stderr(`Unknown command: ${command}\n\n${formatUsage()}\n`);
