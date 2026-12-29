@@ -510,6 +510,7 @@ process.stdout.write(JSON.stringify({
     const calls = await env.readAgyCalls();
     expect(calls).toHaveLength(callCount);
     expect(calls[0]?.args).not.toContain("--conversation");
+    expect(calls[0]?.args).not.toContain("--project");
     expect(calls[1]?.args).toContain("--conversation");
     expect(calls[1]?.args).toContain("conv-1");
     expect(calls[2]?.args).not.toContain("--conversation");
@@ -1080,6 +1081,127 @@ process.stdout.write(JSON.stringify({
     expect(env.stateStore.getPullRequestState("octo/demo", 45)?.implementerConversationId).toBe(
       "fresh-pr-conv",
     );
+  });
+
+  it("forwards antigravityProject and worktree isolation directive for all dispatched roles", async () => {
+    const env = await setupEnv({ antigravityProject: "add-kit" });
+    env.stateStore.ensureRepoWatermark("octo/demo", new Date("2026-06-01T12:00:00Z"));
+    env.mock.threads.set(1, makeIssueThread(1));
+
+    await env.setAgyBehavior(`
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-proj-plan",
+  status: "SUCCESS",
+  response: "Project-bound plan",
+}) + "\\n");
+`);
+    env.mock.commentsFeed.push({
+      id: 700,
+      issueNumber: 1,
+      body: "/plan with project binding",
+      author: { login: "alice", type: "User" },
+      createdAt: "2026-06-01T12:01:00Z",
+      updatedAt: "2026-06-01T12:01:00Z",
+      htmlUrl: "u700",
+    });
+    await env.dispatcher.pollOnce();
+    await env.dispatcher.waitForIdle();
+
+    await env.setAgyBehavior(`
+fs.writeFileSync("proj.txt", "ok\\n");
+execFileSync("git", ["add", "proj.txt"]);
+execFileSync("git", ["commit", "-m", "feat: proj"]);
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-proj-impl",
+  status: "SUCCESS",
+  response: JSON.stringify({ prTitle: "feat: proj", summary: "Done", blocked: false }),
+}) + "\\n");
+`);
+    env.mock.commentsFeed.push({
+      id: 701,
+      issueNumber: 1,
+      body: "/implement",
+      author: { login: "alice", type: "User" },
+      createdAt: "2026-06-01T12:02:00Z",
+      updatedAt: "2026-06-01T12:02:00Z",
+      htmlUrl: "u701",
+    });
+    await env.dispatcher.pollOnce();
+    await env.dispatcher.waitForIdle();
+
+    const prNumber = env.mock.createdPrs[0]?.number;
+    expect(prNumber).toBeDefined();
+    if (prNumber === undefined) {
+      throw new Error("Expected created PR");
+    }
+    const pr = env.mock.prs.get(prNumber);
+    const { stdout: pushedShaOut } = await execFileAsync("git", [
+      "-C",
+      env.bareDir,
+      "rev-parse",
+      "refs/heads/add/issue-1",
+    ]);
+    const pushedSha = pushedShaOut.trim();
+    if (pr) {
+      env.mock.prs.set(prNumber, { ...pr, headSha: pushedSha });
+    }
+    env.mock.threads.set(prNumber, makeIssueThread(prNumber, true));
+
+    await env.setAgyBehavior(`
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-proj-fix",
+  status: "SUCCESS",
+  response: JSON.stringify({ prTitle: "fix: noop", summary: "No changes needed", blocked: false }),
+}) + "\\n");
+`);
+    env.mock.commentsFeed.push({
+      id: 702,
+      issueNumber: prNumber,
+      body: "/fix check lint",
+      author: { login: "alice", type: "User" },
+      createdAt: "2026-06-01T12:03:00Z",
+      updatedAt: "2026-06-01T12:03:00Z",
+      htmlUrl: "u702",
+    });
+    await env.dispatcher.pollOnce();
+    await env.dispatcher.waitForIdle();
+
+    await env.setAgyBehavior(`
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-proj-rev",
+  status: "SUCCESS",
+  response: JSON.stringify({
+    verdict: "APPROVE",
+    summary: "LGTM",
+    checkSummary: "Approved",
+    inlineComments: [],
+  }),
+}) + "\\n");
+`);
+    env.mock.commentsFeed.push({
+      id: 703,
+      issueNumber: prNumber,
+      body: "/review",
+      author: { login: "alice", type: "User" },
+      createdAt: "2026-06-01T12:04:00Z",
+      updatedAt: "2026-06-01T12:04:00Z",
+      htmlUrl: "u703",
+    });
+    await env.dispatcher.pollOnce();
+    await env.dispatcher.waitForIdle();
+
+    const calls = await env.readAgyCalls();
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      const idx = call.args.indexOf("--project");
+      expect(idx).toBeGreaterThan(-1);
+      expect(call.args[idx + 1]).toBe("add-kit");
+      expect(call.args).not.toContain("--add-dir");
+      expect(call.stdin).toContain("IMPORTANT WORKSPACE ISOLATION");
+      expect(call.stdin).toContain(call.cwd);
+      expect(call.stdin).toContain(env.cloneDir);
+      expect(call.ghToken).toBeNull();
+    }
   });
 
   it("cancels an active job on /cancel and reacts failure", async () => {

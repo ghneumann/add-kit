@@ -53,6 +53,7 @@ export const LocalRepoConfigSchema = z.object({
   localPath: z.string().min(1),
   worktreesDir: z.string().min(1),
   defaultBranch: z.string().min(1).optional(),
+  antigravityProject: z.string().trim().min(1).optional(),
   autoReviewOnCiGreen: z.boolean().optional(),
   autoFixOnCiFailure: z.boolean().optional(),
   maxAutoFixAttempts: z.number().int().min(0).optional(),

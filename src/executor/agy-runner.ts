@@ -38,11 +38,25 @@ export function buildAgyArgs(job: ExecutorJob, includeResume: boolean): string[]
     args.push("--conversation", job.resumeConversationId);
   }
 
+  if (job.antigravityProject) {
+    args.push("--project", job.antigravityProject);
+  }
+
   if (job.effort) {
     args.push("--effort", job.effort);
   }
 
   return args;
+}
+
+export function buildEffectivePrompt(job: ExecutorJob, workspace: PreparedWorkspace): string {
+  if (!job.antigravityProject) {
+    return job.prompt;
+  }
+
+  const isolationDirective = `IMPORTANT WORKSPACE ISOLATION: Your active isolated git worktree is \`${workspace.path}\`. Even if \`${job.localRepoPath}\` also appears in Active Workspaces via \`--project\`, NEVER read, edit, or run commands against \`${job.localRepoPath}\`. Perform all file reads, edits, git operations, and verification commands strictly inside \`${workspace.path}\`.`;
+
+  return `${isolationDirective}\n\n${job.prompt}`;
 }
 
 function parseAgyOutput(stdout: string): AgyJsonOutput {
@@ -103,7 +117,7 @@ export async function runAgy(
     return runProcess(options.agyBinary, args, {
       cwd: workspace.path,
       env,
-      stdin: job.prompt,
+      stdin: buildEffectivePrompt(job, workspace),
       signal,
       timeoutMs,
       killGraceMs: options.killGraceMs,

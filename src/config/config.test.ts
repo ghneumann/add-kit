@@ -68,8 +68,14 @@ describe("config paths and permissions", () => {
 });
 
 describe("loadLocalConfig", () => {
-  function baseConfigYaml(overrides: { worktreesDir?: string; duplicateRepo?: boolean } = {}) {
+  function baseConfigYaml(
+    overrides: { worktreesDir?: string; duplicateRepo?: boolean; antigravityProject?: string } = {},
+  ) {
     const worktreesDir = overrides.worktreesDir ?? "~/worktrees/demo";
+    const projectLine =
+      overrides.antigravityProject !== undefined
+        ? `\n    antigravityProject: ${JSON.stringify(overrides.antigravityProject)}`
+        : "";
     const extraRepo = overrides.duplicateRepo
       ? `
   - slug: "octo/demo"
@@ -98,7 +104,7 @@ apps:
 repos:
   - slug: "octo/demo"
     localPath: "~/repos/demo"
-    worktreesDir: "${worktreesDir}"
+    worktreesDir: "${worktreesDir}"${projectLine}
     autoReviewOnCiGreen: true
 ${extraRepo}
 `;
@@ -117,6 +123,23 @@ ${extraRepo}
     expect(config.agyBinary).toBe(join(dir, ".local/bin/agy"));
     expect(config.apps.planner.privateKeyPath).toBe(join(dir, ".config/add-kit/keys/planner.pem"));
     expect(config.repos[0]?.worktreesDir).toBe(join(dir, "worktrees/demo"));
+    expect(config.repos[0]?.antigravityProject).toBeUndefined();
+  });
+
+  it("parses optional antigravityProject and rejects empty or whitespace strings", async () => {
+    const dir = await makeTempDir();
+    const validPath = join(dir, "valid-project.yaml");
+    await writeFile(validPath, baseConfigYaml({ antigravityProject: "add-kit" }), "utf8");
+    const validConfig = await loadLocalConfig(validPath, { homeDir: dir });
+    expect(validConfig.repos[0]?.antigravityProject).toBe("add-kit");
+
+    const emptyPath = join(dir, "empty-project.yaml");
+    await writeFile(emptyPath, baseConfigYaml({ antigravityProject: "" }), "utf8");
+    await expect(loadLocalConfig(emptyPath, { homeDir: dir })).rejects.toThrow();
+
+    const whitespacePath = join(dir, "whitespace-project.yaml");
+    await writeFile(whitespacePath, baseConfigYaml({ antigravityProject: "   " }), "utf8");
+    await expect(loadLocalConfig(whitespacePath, { homeDir: dir })).rejects.toThrow();
   });
 
   it("rejects duplicate repository slugs", async () => {
