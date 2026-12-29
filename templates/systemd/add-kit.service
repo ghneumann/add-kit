@@ -1,0 +1,33 @@
+# Example systemd user service for running the add-kit dispatcher persistently.
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp templates/systemd/add-kit.service ~/.config/systemd/user/add-kit.service
+#   # Edit ExecStart, WorkingDirectory, and PATH to match your local installation.
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now add-kit.service
+#
+# Logs:
+#   journalctl --user -u add-kit.service -f
+
+[Unit]
+Description=add-kit multi-repo GitHub dispatcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Update to your add-kit checkout (or global install path) and Node/agy PATH.
+WorkingDirectory=%h/repos/add-kit
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/node %h/repos/add-kit/dist/cli.js start
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# Security hardening (compatible with git worktrees and agy --sandbox)
+NoNewPrivileges=false
+PrivateTmp=false
+
+[Install]
+WantedBy=default.target

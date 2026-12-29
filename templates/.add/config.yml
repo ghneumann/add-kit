@@ -1,0 +1,33 @@
+# Per-repository Agent-Driven Development (ADD) configuration.
+# Loaded strictly from origin/<defaultBranch> by the add-kit dispatcher.
+# Customize setup, verification, and check names to match your repository.
+
+models:
+  planner: "gemini-4-neon-high"
+  implementer: "gemini-pro-orchestrator-neon"
+  reviewer: "gemini-4-neon-high"
+
+timeouts:
+  planner: "10m"
+  implementer: "25m"
+  reviewer: "10m"
+
+# Executed once outside the sandbox when creating a new implementer worktree.
+setup:
+  - "npm ci"
+
+# Run before committing/pushing changes (implementer and pairing).
+verification:
+  - "npm run check"
+  - "npm run typecheck"
+  - "npm test"
+  - "npm run build"
+
+ciCheckName: "ci"
+requiredReviewCheckName: "agent-review"
+coAuthorTrailer: "Co-authored-by: Antigravity <antigravity@google.com>"
+
+# Optional repo defaults (overridden locally by ~/.config/add-kit/config.yaml)
+autoReviewOnCiGreen: false
+autoFixOnCiFailure: false
+maxAutoFixAttempts: 2

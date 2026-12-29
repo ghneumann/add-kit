@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatUsage, runCli, VERSION } from "./cli.js";
 
@@ -74,6 +77,41 @@ describe("runCli", () => {
     });
     expect(exitCode).toBe(0);
     expect(seenConfigPath).toBe("/custom/config.yaml");
+  });
+
+  it("wires init command with positional path, --force, and error handling", async () => {
+    const missingArgBuf = createBufferIo();
+    expect(await runCli(["init"], missingArgBuf.io)).toBe(1);
+    expect(missingArgBuf.getStderr()).toContain("Missing required <repo-path>");
+
+    const badFlagBuf = createBufferIo();
+    expect(await runCli(["init", "--unknown", "/tmp"], badFlagBuf.io)).toBe(1);
+    expect(badFlagBuf.getStderr()).toContain("Unknown option for init: --unknown");
+
+    const extraArgBuf = createBufferIo();
+    expect(await runCli(["init", "/tmp/a", "/tmp/b"], extraArgBuf.io)).toBe(1);
+    expect(extraArgBuf.getStderr()).toContain("Unexpected argument for init: /tmp/b");
+
+    const missingDirBuf = createBufferIo();
+    expect(await runCli(["init", "/tmp/add-kit-missing-init-dir-xyz"], missingDirBuf.io)).toBe(1);
+    expect(missingDirBuf.getStderr()).toContain("Failed to initialize repository");
+
+    const tempDir = await mkdtemp(join(tmpdir(), "add-kit-cli-init-"));
+    try {
+      const firstBuf = createBufferIo();
+      expect(await runCli(["init", tempDir], firstBuf.io)).toBe(0);
+      expect(firstBuf.getStdout()).toContain("Created (9):");
+
+      const secondBuf = createBufferIo();
+      expect(await runCli(["init", tempDir], secondBuf.io)).toBe(0);
+      expect(secondBuf.getStdout()).toContain("Skipped existing (9");
+
+      const forceBuf = createBufferIo();
+      expect(await runCli(["init", "--force", tempDir], forceBuf.io)).toBe(0);
+      expect(forceBuf.getStdout()).toContain("Overwritten (9):");
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("writes an error to stderr and exits 1 for unknown commands", async () => {

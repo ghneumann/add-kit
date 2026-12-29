@@ -6,7 +6,7 @@ Reusable toolkit for **Agent-Driven Development (ADD)**: a GitHub-driven multi-a
 
 1. **Dispatcher Daemon (`src/`)** — Polls configured GitHub repositories for explicit line-1 commands (`/plan`, `/implement`, `/fix`, `/review`, `/cancel`), enforces a local `allowedActors` allowlist, isolates execution in sibling `git worktree` checkouts, invokes `agy -p` with session resume and `--sandbox`, and publishes formal PR Reviews alongside an `agent-review` Check Run.
 2. **Global Antigravity Plugin (`plugin/`)** — Shared base skills for all 5 roles across both interactive Antigravity App chats and headless `agy -p` runs.
-3. **Starter Templates (`templates/`)** — Drop-in `.add/config.yml`, `.add/roles/*.md`, generic Issue/PR templates, and an `AGENTS.md` role-table snippet for onboarding repositories.
+3. **Starter Templates (`templates/`)** — Drop-in `.add/config.yml`, `.add/roles/*.md`, generic Issue/PR templates, an `AGENTS.md` role-table snippet, and an example `systemd --user` service unit for onboarding repositories and running persistently.
 
 ## Roles
 
@@ -24,7 +24,9 @@ Reusable toolkit for **Agent-Driven Development (ADD)**: a GitHub-driven multi-a
 - **Antigravity CLI (`agy`)** installed and signed in with a Google AI Pro account
 - **3 GitHub Apps** created under your account (`planner`, `implementer`, `reviewer`) with webhooks disabled and private keys stored outside version control (see [`docs/architecture.md`](./docs/architecture.md))
 
-## Installing the Global Antigravity Plugin
+## Quickstart
+
+### 1. Install the Global Antigravity Plugin
 
 Symlink `plugin/` into your global Antigravity plugins directory and validate the manifest strictly:
 
@@ -36,15 +38,41 @@ agy plugin validate --strict plugin
 
 Open a fresh Antigravity App chat to confirm all 5 base role skills (`add-architect`, `add-pairing`, `add-planner`, `add-implementer`, `add-reviewer`) are discovered.
 
+### 2. Build & Onboard a Repository
+
+```bash
+npm ci
+npm run build
+
+# Scaffold .add/, .github/ templates, and AGENTS.role-table.md into a target repo
+node dist/cli.js init /path/to/repos/<repo>
+```
+
+Customize `.add/config.yml` and `.add/roles/*.md`, merge `AGENTS.role-table.md` into the repo's `AGENTS.md`, and merge those files to the default branch.
+
+### 3. Verify & Run the Dispatcher
+
+```bash
+# Verify local config, key permissions (0600), agy CLI, and 3-App GitHub access
+node dist/cli.js doctor
+
+# Start the polling dispatcher in the foreground
+node dist/cli.js start
+```
+
+For persistent background execution via `systemd --user`, Linux server deployment notes, and enabling `agent-review` as a required check on `main`, see [`docs/deployment.md`](./docs/deployment.md).
+
 ## Documentation
 
 - [`AGENTS.md`](./AGENTS.md) — Guardrails, module boundaries, security invariants, and role directory.
 - [`docs/architecture.md`](./docs/architecture.md) — Complete specification: architecture, roles, GitHub App permissions, command grammar, `agy` contract, and configuration schemas.
+- [`docs/deployment.md`](./docs/deployment.md) — Repository onboarding (`add-kit init`), `systemd --user` setup, Linux server notes, and enforcing `agent-review` on `main`.
 - [`docs/roadmap.md`](./docs/roadmap.md) — Ordered implementation milestones (`M0`–`M4`).
 
 ## Status
 
-- **Milestone 0** — Repository scaffold & CI (`main`).
-- **Milestone 1** — Global Antigravity plugin & 5 base role skills (`main`).
+- **Milestone 0** — Repository scaffold & CI.
+- **Milestone 1** — Global Antigravity plugin & 5 base role skills.
 - **Milestone 2** — Dispatcher core (`config`, `commands`, `state`, `github`, `add-kit doctor`).
-- Next: **Milestone 3** — Execution engine & polling loop (`roles`, `executor`, `dispatcher`).
+- **Milestone 3** — Execution engine, `WorktreeExecutor`, and multi-repo polling dispatcher.
+- **Milestone 4** — Starter templates (`templates/`), `add-kit init`, repo dogfooding, and `systemd --user` / deployment docs.

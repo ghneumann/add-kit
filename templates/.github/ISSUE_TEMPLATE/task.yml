@@ -1,0 +1,45 @@
+name: Task
+description: Scoped engineering task ready for /plan or /implement
+labels: ["task"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Context
+      description: What problem are we solving and why?
+      placeholder: Briefly describe the objective and link any relevant docs or ADRs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Concrete, testable outcomes that define "done".
+      placeholder: |
+        - [ ] Behavior or API change works as specified
+        - [ ] Unit/integration tests cover happy path and edge cases
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Technical Notes & Constraints
+      description: Affected modules, boundaries, security invariants, or non-goals.
+      placeholder: Optional pointers to files, schemas, or constraints from AGENTS.md.
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: Commands or checks required before merge (defaults to .add/config.yml).
+      placeholder: |
+        - `npm run check`
+        - `npm run typecheck`
+        - `npm test`
+        - `npm run build`
+    validations:
+      required: false

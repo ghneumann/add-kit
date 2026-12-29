@@ -1,0 +1,29 @@
+# add-kit repository ADD configuration.
+# Loaded strictly from origin/main by the add-kit dispatcher.
+
+models:
+  planner: "gemini-4-neon-high"
+  implementer: "gemini-pro-orchestrator-neon"
+  reviewer: "gemini-4-neon-high"
+
+timeouts:
+  planner: "10m"
+  implementer: "25m"
+  reviewer: "10m"
+
+setup:
+  - "npm ci"
+
+verification:
+  - "npm run check"
+  - "npm run typecheck"
+  - "npm test"
+  - "npm run build"
+
+ciCheckName: "ci"
+requiredReviewCheckName: "agent-review"
+coAuthorTrailer: "Co-authored-by: Antigravity <antigravity@google.com>"
+
+autoReviewOnCiGreen: false
+autoFixOnCiFailure: false
+maxAutoFixAttempts: 2
