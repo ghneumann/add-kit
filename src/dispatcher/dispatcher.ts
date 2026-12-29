@@ -460,38 +460,22 @@ export class Dispatcher {
         resumed: Boolean(savedConversationId),
       });
 
-      workspace = await this.executor.prepareWorkspace(
-        {
-          id: `plan-${issueNumber}-${comment.id}`,
-          role: "planner",
-          repoSlug: repo.slug,
-          localRepoPath: repo.localPath,
-          worktreesDir: repo.worktreesDir,
-          ref: `origin/${defaultBranch}`,
-          prompt,
-          model: repoConfig.models.planner,
-          timeout: repoConfig.timeouts.planner,
-          resumeConversationId: savedConversationId,
-        },
-        signal,
-      );
+      const job = {
+        id: `plan-${issueNumber}-${comment.id}`,
+        role: "planner" as const,
+        repoSlug: repo.slug,
+        localRepoPath: repo.localPath,
+        worktreesDir: repo.worktreesDir,
+        ref: `origin/${defaultBranch}`,
+        prompt,
+        model: repoConfig.models.planner,
+        timeout: repoConfig.timeouts.planner,
+        antigravityProject: repo.antigravityProject,
+        resumeConversationId: savedConversationId,
+      };
 
-      const result = await this.executor.runAgent(
-        {
-          id: `plan-${issueNumber}-${comment.id}`,
-          role: "planner",
-          repoSlug: repo.slug,
-          localRepoPath: repo.localPath,
-          worktreesDir: repo.worktreesDir,
-          ref: `origin/${defaultBranch}`,
-          prompt,
-          model: repoConfig.models.planner,
-          timeout: repoConfig.timeouts.planner,
-          resumeConversationId: savedConversationId,
-        },
-        workspace,
-        signal,
-      );
+      workspace = await this.executor.prepareWorkspace(job, signal);
+      const result = await this.executor.runAgent(job, workspace, signal);
 
       this.stateStore.setPlannerConversationId(repo.slug, issueNumber, result.conversationId);
       await this.stateStore.save();
@@ -596,6 +580,7 @@ export class Dispatcher {
         prompt,
         model: repoConfig.models.implementer,
         timeout: repoConfig.timeouts.implementer,
+        antigravityProject: repo.antigravityProject,
         jsonSchemaPath: getImplementerSchemaPath(),
       };
 
@@ -735,6 +720,7 @@ export class Dispatcher {
         prompt,
         model: repoConfig.models.implementer,
         timeout: repoConfig.timeouts.implementer,
+        antigravityProject: repo.antigravityProject,
         jsonSchemaPath: getImplementerSchemaPath(),
         resumeConversationId: savedConversationId,
       };
@@ -873,6 +859,7 @@ export class Dispatcher {
         prompt,
         model: repoConfig.models.reviewer,
         timeout: repoConfig.timeouts.reviewer,
+        antigravityProject: repo.antigravityProject,
         jsonSchemaPath: getReviewerSchemaPath(),
         // Reviewer is ALWAYS fresh to avoid confirmation bias.
       };

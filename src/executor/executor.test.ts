@@ -150,6 +150,7 @@ describe("executor helpers", () => {
           ...baseJob,
           role: "implementer",
           jsonSchemaPath: "/schema.json",
+          antigravityProject: "add-kit",
           effort: "high",
         },
         false,
@@ -167,6 +168,8 @@ describe("executor helpers", () => {
       "--sandbox",
       "--json-schema",
       "/schema.json",
+      "--project",
+      "add-kit",
       "--effort",
       "high",
     ]);
@@ -250,6 +253,81 @@ process.stdout.write(JSON.stringify({
     expect(lines[0].ghToken).toBeNull();
     expect(lines[0].githubToken).toBeNull();
     expect(lines[0].authorName).toBeNull();
+  });
+
+  it("passes --project and prepends worktree isolation directive when antigravityProject is set", async () => {
+    const dir = await makeTempDir("add-kit-project-agy-");
+    const localRepoDir = join(dir, "main-checkout");
+    const worktreeDir = join(dir, "sibling-wt");
+    await mkdir(localRepoDir, { recursive: true });
+    await mkdir(worktreeDir, { recursive: true });
+    const logFile = join(dir, "invocation.json");
+    const agyScript = join(dir, "fake-agy.mjs");
+
+    await writeFile(
+      agyScript,
+      `#!/usr/bin/env node
+import fs from "node:fs";
+const args = process.argv.slice(2);
+const stdin = fs.readFileSync(0, "utf8");
+fs.writeFileSync(${JSON.stringify(logFile)}, JSON.stringify({
+  args,
+  stdin,
+  ghToken: process.env.GH_TOKEN ?? null,
+}));
+process.stdout.write(JSON.stringify({
+  conversation_id: "conv-proj-1",
+  status: "SUCCESS",
+  response: "ok",
+}) + "\\n");
+`,
+      "utf8",
+    );
+    await chmod(agyScript, 0o755);
+
+    const job: ExecutorJob = {
+      id: "plan-proj-1",
+      role: "planner",
+      repoSlug: "octo/demo",
+      localRepoPath: localRepoDir,
+      worktreesDir: dir,
+      ref: "origin/main",
+      prompt: "Original prompt body",
+      model: "gemini-4-neon-high",
+      timeout: "1m",
+      antigravityProject: "add-kit",
+    };
+
+    const result = await runAgy(
+      job,
+      {
+        kind: "ephemeral",
+        path: worktreeDir,
+        localRepoPath: localRepoDir,
+        baseCommitSha: "abc",
+        isNew: true,
+      },
+      undefined,
+      {
+        agyBinary: agyScript,
+        baseEnv: {
+          ...process.env,
+          GH_TOKEN: "ghs_must_not_leak",
+        },
+      },
+    );
+
+    expect(result.conversationId).toBe("conv-proj-1");
+    const captured = JSON.parse(await readFile(logFile, "utf8"));
+    const projectIndex = captured.args.indexOf("--project");
+    expect(projectIndex).toBeGreaterThan(-1);
+    expect(captured.args[projectIndex + 1]).toBe("add-kit");
+    expect(captured.args).not.toContain("--add-dir");
+    expect(captured.ghToken).toBeNull();
+    expect(captured.stdin).toContain("IMPORTANT WORKSPACE ISOLATION");
+    expect(captured.stdin).toContain(worktreeDir);
+    expect(captured.stdin).toContain(localRepoDir);
+    expect(captured.stdin).toContain("Original prompt body");
   });
 
   it("escalates SIGTERM to SIGKILL on AbortController cancellation", async () => {

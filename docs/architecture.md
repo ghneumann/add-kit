@@ -248,6 +248,7 @@ Verified against `agy` `1.6.4` authenticated with a Google AI Pro account:
 | `--mode auto --sandbox` | Autonomous execution with OS-level terminal sandbox (`nsjail` on Linux) for `implementer` |
 | `--json-schema <path>` | Enforces strict structured JSON output for `reviewer` |
 | `--print-timeout <duration>` | Built-in per-job timeout guard (e.g., `20m`) |
+| `--project <name-or-id>` | Optional per-repo binding from local `repos[].antigravityProject` so dispatched runs group under that Antigravity Project and inherit project settings; `agy` automatically includes the sibling worktree `cwd` without `--add-dir`, and `add-kit` prepends an explicit worktree-isolation directive since the Project's root may also appear in Active Workspaces |
 | `--model <id>` | Selects model per role |
 | `--effort <level>` | Optional reasoning effort (`none\|low\|medium\|high\|xhigh\|max`) |
 | `agy plugin validate --strict <dir>` | Validates `plugin/` manifest and skills |
@@ -430,6 +431,9 @@ repos:
   - slug: "<owner>/<repo>"
     localPath: "/path/to/repos/<repo>"
     worktreesDir: "/path/to/worktrees/<repo>"
+    # Optional: bind dispatched runs to an Antigravity Project (or a dedicated
+    # dispatcher Project rooted at worktreesDir if hard separation from localPath is preferred)
+    antigravityProject: "<project-name-or-id>"
     autoReviewOnCiGreen: true
     autoFixOnCiFailure: true
     maxAutoFixAttempts: 2

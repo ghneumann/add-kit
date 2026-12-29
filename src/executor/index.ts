@@ -1,4 +1,9 @@
-export { buildAgyArgs, type RunAgyOptions, runAgy } from "./agy-runner.js";
+export {
+  buildAgyArgs,
+  buildEffectivePrompt,
+  type RunAgyOptions,
+  runAgy,
+} from "./agy-runner.js";
 export { buildSanitizedEnv } from "./env.js";
 export {
   type RunProcessOptions,

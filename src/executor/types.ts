@@ -26,6 +26,7 @@ export interface ExecutorJob {
   prompt: string;
   model: string;
   timeout: string;
+  antigravityProject?: string;
   effort?: string;
   jsonSchemaPath?: string;
   resumeConversationId?: string;
