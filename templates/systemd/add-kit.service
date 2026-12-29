@@ -2,8 +2,7 @@
 #
 # Install:
 #   mkdir -p ~/.config/systemd/user
-#   cp templates/systemd/add-kit.service ~/.config/systemd/user/add-kit.service
-#   # Edit ExecStart, WorkingDirectory, and PATH to match your local installation.
+#   cp ~/.local/share/add-kit/current/templates/systemd/add-kit.service ~/.config/systemd/user/add-kit.service
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now add-kit.service
 #
@@ -17,10 +16,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Update to your add-kit checkout (or global install path) and Node/agy PATH.
-WorkingDirectory=%h/repos/add-kit
+WorkingDirectory=%h
 Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=/usr/bin/node %h/repos/add-kit/dist/cli.js start
+ExecStart=%h/.local/bin/add-kit start
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
